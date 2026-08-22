@@ -61,6 +61,11 @@
   ul.opps li { padding: 10px 0; border-top: 1px solid var(--line); }
   ul.opps a { color: var(--blue-d); text-decoration: none; font-weight: 600; }
   ul.opps a:hover { text-decoration: underline; }
+  ul.opps li.expired { opacity: 0.55; }
+  ul.opps li.expired a { color: var(--muted); font-weight: 500; text-decoration: line-through; }
+  ul.opps.hide-expired li.expired { display: none; }
+  .hide-expired-toggle { display: inline-flex; align-items: center; gap: 4px;
+    font-size: 12px; color: var(--muted); margin: 6px 0 0; cursor: pointer; }
   .meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
 </style>
 </head>
@@ -92,6 +97,9 @@ const META = [
   { key: "leadership", title: "Leadership", hasCompanies: false,
     hint: "Curated lists for leadership / rotational / early-talent programs.",
     kwSuggest: ["leadership","rotational","ldp","bold","explore","early talent","development"] },
+  { key: "ambassador", title: "Ambassador", hasCompanies: false,
+    hint: "Curated lists for campus / student ambassador programs.",
+    kwSuggest: ["ambassador","campus ambassador","student ambassador","evangelist","community","campus rep","brand ambassador"] },
 ];
 
 // Curated GitHub list READMEs (raw markdown) for programs + leadership.
@@ -107,6 +115,7 @@ const DEFAULTS = {
   jobs: { companies: ["stripe","spotify","ramp"], keywords: ["engineer"] },
   programs: { companies: [], keywords: ["fellowship","research"] },
   leadership: { companies: [], keywords: ["leadership","rotational"] },
+  ambassador: { companies: [], keywords: ["ambassador","campus ambassador"] },
 };
 
 // ===================== Scrapers (pure browser fetch) =====================
@@ -131,6 +140,52 @@ function matches(opp, keywords) {
 function msToDate(ms) {
   if (typeof ms !== "number") return "";
   try { return new Date(ms).toISOString().slice(0, 10); } catch { return ""; }
+}
+
+// -- Expiry detection (mirror of scraper.py's annotate_expiry) --
+// Conservative: flag a row only on an explicit "closed" marker, or a concrete
+// past date that sits next to deadline wording. Bare posting dates are ignored.
+const CLOSED_MARKERS = ["closed","expired","no longer accepting","no longer available",
+  "applications closed","application closed","deadline passed","position filled",
+  "closed for applications"];
+const DEADLINE_MARKERS = ["deadline","apply by","applications close","application closes",
+  "closes on","close date","due by","due date","open until"];
+const MONTHS = { january:1,jan:1,february:2,feb:2,march:3,mar:3,april:4,apr:4,may:5,
+  june:6,jun:6,july:7,jul:7,august:8,aug:8,september:9,sep:9,sept:9,october:10,oct:10,
+  november:11,nov:11,december:12,dec:12 };
+
+function extractDates(text) {
+  const out = [];
+  const push = (y, m, d) => {
+    if (m < 1 || m > 12 || d < 1 || d > 31) return;
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCMonth() === m - 1) out.push(dt);   // reject overflow (e.g. Feb 30)
+  };
+  let mt;
+  const iso = /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g;
+  while ((mt = iso.exec(text))) push(+mt[1], +mt[2], +mt[3]);
+  const us = /\b(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/g;
+  while ((mt = us.exec(text))) push(+mt[3] < 100 ? +mt[3] + 2000 : +mt[3], +mt[1], +mt[2]);
+  const mdy = /\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/g;
+  while ((mt = mdy.exec(text))) { const m = MONTHS[mt[1].toLowerCase()]; if (m) push(+mt[3], m, +mt[2]); }
+  const dmy = /\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})\b/g;
+  while ((mt = dmy.exec(text))) { const m = MONTHS[mt[2].toLowerCase()]; if (m) push(+mt[3], m, +mt[1]); }
+  return out;
+}
+
+function isExpired(text, now) {
+  const low = text.toLowerCase();
+  if (text.includes("~~") || CLOSED_MARKERS.some(k => low.includes(k))) return true;
+  if (!DEADLINE_MARKERS.some(k => low.includes(k))) return false;
+  const dates = extractDates(text);
+  return dates.length > 0 && Math.max(...dates.map(d => d.getTime())) < now.getTime();
+}
+
+// Flag expired rows and sort them last (stable); nothing is dropped.
+function annotateExpiry(opps) {
+  const now = new Date();
+  opps.forEach(o => { o.expired = isExpired((o.title || "") + " " + (o.desc || ""), now); });
+  return opps.slice().sort((a, b) => (a.expired ? 1 : 0) - (b.expired ? 1 : 0));
 }
 
 // -- ATS boards (a 404 means the company isn't on that board → skip quietly) --
@@ -374,17 +429,27 @@ async function runAndRender(key, btn) {
   finally { btn.disabled = false; btn.textContent = label; }
 
   out.innerHTML = "";
-  const n = res.results.length;
-  out.appendChild(el("p", { class: "status", text: n + " result" + (n === 1 ? "" : "s") }));
+  const rows = annotateExpiry(res.results);
+  const n = rows.length;
+  const expired = rows.filter(o => o.expired).length;
+  out.appendChild(el("p", { class: "status",
+    text: n + " result" + (n === 1 ? "" : "s") + (expired ? "  ·  " + expired + " expired (shown last)" : "") }));
   if (res.errors && res.errors.length) {
     out.appendChild(el("div", { class: "err", text: res.errors.join("\n") }));
   }
   const ul = el("ul", { class: "opps" });
-  res.results.slice(0, 200).forEach(o => {
+  if (expired) {
+    const cb = el("input", { type: "checkbox" });
+    cb.addEventListener("change", () => ul.classList.toggle("hide-expired", cb.checked));
+    const lbl = el("label", { class: "hide-expired-toggle" }, [cb, el("span", { text: " Hide expired" })]);
+    out.appendChild(lbl);
+  }
+  rows.slice(0, 200).forEach(o => {
     const a = el("a", { href: o.url, target: "_blank", rel: "noopener", text: o.title || o.url });
-    const meta = el("div", { class: "meta",
-      text: [o.source, o.date, o.desc].filter(Boolean).join("  ·  ") });
-    ul.appendChild(el("li", {}, [a, meta]));
+    const bits = [o.source, o.date, o.desc].filter(Boolean);
+    if (o.expired) bits.unshift("EXPIRED");
+    const meta = el("div", { class: "meta", text: bits.join("  ·  ") });
+    ul.appendChild(el("li", { class: o.expired ? "expired" : "" }, [a, meta]));
   });
   out.appendChild(ul);
 }

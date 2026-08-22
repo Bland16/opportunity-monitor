@@ -90,6 +90,14 @@ _CATEGORY_SYSTEM: Final[dict[str, str]] = {
         "programs (fields of study or program types, e.g. biology, physics, data, "
         "summer, computational). Return companies as an empty list."
     ),
+    "ambassador": (
+        "You configure a tool that scans curated lists for campus and student "
+        "ambassador programs (brand/community/developer ambassador, campus rep, "
+        "student evangelist, and similar early-talent community roles). From the "
+        "description produce 4-10 keywords that would match relevant entries "
+        "(e.g. ambassador, campus ambassador, student ambassador, evangelist, "
+        "community, campus rep). Return companies as an empty list."
+    ),
 }
 
 

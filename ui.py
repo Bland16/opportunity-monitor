@@ -25,7 +25,7 @@ import scraper
 
 _SAVED_LABEL = "Saved"
 _DRAFT_LABEL = "[UNSAVED DRAFT]"
-_CATEGORIES = ("jobs", "programs", "leadership", "research")
+_CATEGORIES = ("jobs", "programs", "leadership", "research", "ambassador")
 
 
 def _prompt(message: str) -> str:
@@ -128,10 +128,16 @@ def _run_scrape(name: str, cat: config.CategoryConfig) -> None:
     if not results:
         print("  No opportunities found.")
         return
-    print(f"  Found {len(results)}:")
+    results = scraper.annotate_expiry(results)
+    expired = sum(1 for opp in results if opp.expired)
+    summary = f"  Found {len(results)}"
+    if expired:
+        summary += f" ({expired} expired, listed last)"
+    print(summary + ":")
     for opp in results[:50]:
         posted = opp.date_posted or "—"
-        print(f"   - {opp.title} ({opp.source}, {posted})\n     {opp.url}")
+        flag = " [EXPIRED]" if opp.expired else ""
+        print(f"   - {opp.title}{flag} ({opp.source}, {posted})\n     {opp.url}")
 
 
 def _edit_category(app_config: config.AppConfig, name: str) -> None:

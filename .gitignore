@@ -1,4 +1,4 @@
-# Secrets (never publish) — the optional Auto-generate key
+# Secrets (never publish)
 apikey.txt
 
 # Runtime / local artifacts
@@ -7,3 +7,30 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+
+# Personal data — NEVER commit, NEVER publish (see SPEC.md §18)
+# The store lives in data/ so it is easy to find and back up. It holds your
+# swipes, applications and interview notes, and this repo publishes to GitHub
+# Pages — so the whole directory is ignored, not just the files by name.
+data/
+applications.json
+decisions.json
+decisions.jsonl
+ledger.json
+presence.json
+runs.json
+suggestions.json
+model.npz
+model_meta.json
+
+# Build intermediates: raw sheets, sliced cells, probe dumps
+assets/raw/
+research/probes/
+*.tmp
+
+# Built UI containing YOUR feed. app.html inlines feed.json, which carries your
+# matches, verdicts and decision timestamps -- committing it would publish which
+# jobs you applied to. Rebuild it any time with: python monitor.py app
+proto/app.html
+# The demo build is a 400 KB generated artifact; rebuild with tools/build_prototype.py
+proto/prototype.html

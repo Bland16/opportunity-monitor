@@ -65,6 +65,13 @@ CATEGORY_META: tuple[dict[str, object], ...] = (
         "hasCompanies": False,
         "hint": "PathwaysToScience REU database. Leave keywords empty to browse, or filter, e.g. biology, data.",
     },
+    {
+        "key": "ambassador",
+        "title": "Ambassador",
+        "hasCompanies": False,
+        "hint": "Campus / student ambassador programs from curated lists. "
+        "Keywords, e.g. ambassador, campus ambassador, evangelist, community.",
+    },
 )
 
 
@@ -268,10 +275,12 @@ class Handler(BaseHTTPRequestHandler):
             errors = list(active.errors)
             active.close()
 
+        results = scraper.annotate_expiry(results)
         self._send_json(
             200,
             {
                 "count": len(results),
+                "expired": sum(1 for o in results if o.expired),
                 "opportunities": [o.to_dict() for o in results],
                 "errors": errors,
             },
@@ -341,6 +350,12 @@ INDEX_HTML = (
   ul.opps a { color: var(--blue-d); text-decoration: none; font-weight: 600; }
   ul.opps a:hover { text-decoration: underline; }
   .meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  ul.opps li.expired { opacity: 0.55; }
+  ul.opps li.expired a { color: var(--muted); font-weight: 500; text-decoration: line-through; }
+  ul.opps li.expired .meta::first-line { font-weight: 600; }
+  ul.opps.hide-expired li.expired { display: none; }
+  .hide-expired-toggle { display: inline-flex; align-items: center; gap: 4px;
+    font-size: 12px; color: var(--muted); margin: 6px 0 0; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -467,15 +482,28 @@ async function runCategory(key, btn) {
   finally { btn.disabled = false; btn.textContent = label; }
 
   out.innerHTML = '';
-  out.appendChild(el('p', {class: 'status', text: res.count + ' result' + (res.count === 1 ? '' : 's') + (res.error ? ' — ' + res.error : '')}));
+  const expired = res.expired || 0;
+  const summary = res.count + ' result' + (res.count === 1 ? '' : 's')
+    + (expired ? '  ·  ' + expired + ' expired (shown last)' : '')
+    + (res.error ? ' — ' + res.error : '');
+  out.appendChild(el('p', {class: 'status', text: summary}));
   if (res.errors && res.errors.length) {
     out.appendChild(el('div', {class: 'err', text: res.errors.join('\\n')}));
   }
   const ul = el('ul', {class: 'opps'});
+  if (expired) {
+    // Toggle to drop the flagged-expired rows from view (they sort last).
+    const cb = el('input', {type: 'checkbox', id: key + '-hide-exp'});
+    cb.addEventListener('change', () => ul.classList.toggle('hide-expired', cb.checked));
+    const lbl = el('label', {class: 'hide-expired-toggle'}, [cb, el('span', {text: ' Hide expired'})]);
+    out.appendChild(lbl);
+  }
   (res.opportunities || []).slice(0, 200).forEach(o => {
     const a = el('a', {href: o.url, target: '_blank', rel: 'noopener', text: o.title || o.url});
-    const meta = el('div', {class: 'meta', text: [o.source, o.date_posted, o.description].filter(Boolean).join('  ·  ')});
-    ul.appendChild(el('li', {}, [a, meta]));
+    const bits = [o.source, o.date_posted, o.description].filter(Boolean);
+    if (o.expired) bits.unshift('EXPIRED');
+    const meta = el('div', {class: 'meta', text: bits.join('  ·  ')});
+    ul.appendChild(el('li', {class: o.expired ? 'expired' : ''}, [a, meta]));
   });
   out.appendChild(ul);
 }
