@@ -254,9 +254,11 @@ def load_corpus() -> list[Comparable]:
 
 def save_corpus(rows: Sequence[Comparable]) -> None:
     """Persist the comparables corpus."""
+    # dataclasses with slots have no __dict__, so build the mapping explicitly.
+    fields = ("title", "company", "location", "level", "annual_low", "annual_high", "source")
     store.write_json(store.HOME / CORPUS, {
         "version": 1, "written_at": store.now_iso(),
-        "rows": [row.__dict__ for row in rows],
+        "rows": [{f: getattr(row, f) for f in fields} for row in rows],
     })
 
 

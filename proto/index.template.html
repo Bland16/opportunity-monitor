@@ -178,6 +178,21 @@ h2{font-size:11px; margin:0 0 5px}
 .tl div.future{color:var(--steel)}
 
 /* Applications read as a message list: one thread per application. */
+.threadwrap{position:relative; overflow:hidden; margin-bottom:8px}
+.threadwrap .behindrow{position:absolute; inset:0; background:var(--warn); color:#fff;
+  display:flex; align-items:center; justify-content:flex-end; padding-right:16px;
+  font-family:"Pixelify Sans",monospace; font-weight:700; font-size:11px}
+#toast{position:absolute; left:12px; right:12px; bottom:12px; z-index:30;
+  background:var(--panel); border:3px solid var(--line); border-bottom-width:6px;
+  padding:10px 12px; display:none; align-items:center; gap:10px; font-size:11px;
+  font-family:"Pixelify Sans",monospace; font-weight:700}
+#toast.on{display:flex}
+#toast button{margin-left:auto}
+.threadwrap .thread{position:relative; margin-bottom:0; touch-action:pan-y;
+  will-change:transform}
+.deadlink{display:inline-block; margin-top:4px; font-size:9px; padding:2px 6px;
+  border:2px solid var(--warn); color:var(--warn);
+  font-family:"Pixelify Sans",monospace; font-weight:700}
 .thread{display:flex; gap:10px; align-items:center; border:3px solid var(--line);
   background:var(--panel); padding:9px; margin-bottom:8px; cursor:pointer; width:100%;
   text-align:left; color:var(--text); font-family:inherit}
@@ -613,17 +628,26 @@ function renderMatches(){
       const last=t.events[t.events.length-1];
       const next=t.events.find(e=>e.future);
       const pill=STATE_PILL[t.state];
-      return `<button class="thread" data-thread="${t.key}">
-        <img src="${face(t.portrait_index)}" alt="">
-        <span class="tmid">
-          <span class="tco">${t.company.toUpperCase()}</span>
-          <span class="trole">${t.title}</span>
-          <span class="tlast">${STAGE_LABEL[last.kind||last.stage]||last.stage}</span>
-        </span>
-        <span class="tright">${next?next.at:last.at}<span class="pill ${pill[1]}">${pill[0]}</span></span>
-      </button>`;}).join("")
+      const card=CARDS[t.key]||{};
+      const dead=card.link_ok===false;
+      return `<div class="threadwrap" data-row="${t.key}">
+        <div class="behindrow">REMOVE \u2715</div>
+        <button class="thread" data-thread="${t.key}">
+          <img src="${face(t.portrait_index)}" alt="">
+          <span class="tmid">
+            <span class="tco">${t.company.toUpperCase()}</span>
+            <span class="trole">${t.title}</span>
+            <span class="tlast">${STAGE_LABEL[last.kind||last.stage]||last.stage}</span>
+            ${dead?`<span class="deadlink">LINK DEAD \u2014 POSTING REMOVED</span>`:""}
+          </span>
+          <span class="tright">${next?next.at:last.at}<span class="pill ${pill[1]}">${pill[0]}</span></span>
+        </button>
+      </div>`;}).join("")
       :`<div class="empty"><b>NOTHING HERE</b>Swipe right on something.</div>`)+
-    `<div style="margin-top:12px"><button class="btn ghost">+ LOG AN APPLICATION</button></div>`;
+    `<div class="sub" style="margin-top:14px">Swipe a row left to reject it.
+       Rejected cards never come back \u2014 you get a few seconds to undo.</div>
+     <div style="margin-top:10px"><button class="btn ghost">+ LOG AN APPLICATION</button></div>`;
+  bindRowSwipe();
 }
 
 function renderThread(key){
@@ -679,6 +703,83 @@ function renderColl(){
           <div class="jco ps">${x.company.toUpperCase()}</div>
           <div class="jrole">${x.stage}</div></div>
       </div>`).join("")+`</div>`;
+}
+
+/* Drag a match row left to reject it. This records a pass rather than retracting
+   the decision -- swiping a match away means you are done with it, and a
+   retraction would put it straight back in the deck to be swiped again. */
+function bindRowSwipe(){
+  scrMatches.querySelectorAll(".threadwrap").forEach(wrap=>{
+    const row=wrap.querySelector(".thread");
+    const key=wrap.dataset.row;
+    let sx=0,sy=0,dx=0,active=false,locked=null;
+
+    row.addEventListener("pointerdown",e=>{
+      if(e.target.closest("a"))return;
+      active=true; locked=null; dx=0; sx=e.clientX; sy=e.clientY;
+      row.style.transition="none";
+    });
+    row.addEventListener("pointermove",e=>{
+      if(!active)return;
+      dx=e.clientX-sx;
+      const dy=e.clientY-sy;
+      if(locked===null){
+        if(Math.abs(dx)<6&&Math.abs(dy)<6)return;
+        // Vertical wins, so the list still scrolls normally.
+        locked=Math.abs(dx)>Math.abs(dy)*1.3?"drag":"scroll";
+        if(locked==="drag")row.setPointerCapture(e.pointerId);
+      }
+      if(locked!=="drag")return;
+      e.preventDefault();
+      row.style.transform=`translateX(${Math.min(0,dx)}px)`;
+    });
+    const end=()=>{
+      if(!active)return; active=false;
+      if(locked!=="drag"){locked=null;return;}
+      locked=null;
+      row.style.transition="transform .16s ease-out";
+      if(dx < -row.clientWidth*0.4){
+        row.style.transform=`translateX(-${row.clientWidth}px)`;
+        setTimeout(()=>unmatch(key),140);
+      } else {
+        row.style.transform="";
+      }
+      dx=0;
+    };
+    row.addEventListener("pointerup",end);
+    row.addEventListener("pointercancel",end);
+  });
+}
+
+function unmatch(key){
+  const card = CARDS[key] || {};
+  state.decisions[key] = {verdict: "passed", reason: "unmatched", dwell_ms: 0,
+                          at: Date.now()};
+  renderAll();
+  toast(`${(card.company || "Removed").toUpperCase()} rejected`, key);
+}
+
+/* A short undo window, because a swipe is easy to make by accident and a pass is
+   the one verdict that never resurfaces. */
+let _toastTimer = null;
+function toast(text, key){
+  let bar = document.getElementById("toast");
+  if(!bar){
+    bar = document.createElement("div");
+    bar.id = "toast";
+    document.getElementById("app").appendChild(bar);
+  }
+  bar.innerHTML = `${text}
+    <button class="btn ghost" onclick="undoReject('${key}')">UNDO</button>`;
+  bar.className = "on";
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => { bar.className = ""; }, 6000);
+}
+function undoReject(key){
+  delete state.decisions[key];
+  const bar = document.getElementById("toast");
+  if(bar) bar.className = "";
+  renderAll();
 }
 
 /* ---------------- profile hub ---------------- */

@@ -75,6 +75,16 @@ def load_config() -> dict:
     return store.read_json(path, DEFAULT_CONFIG)
 
 
+def _rebuild_feed() -> dict:
+    """Rebuild the feed at the configured deck size.
+
+    Several commands rebuild after mutating a decision. Calling build() bare uses
+    the default deck size and silently shrinks the deck, so they all go through here.
+    """
+    config = load_config()
+    return feed_builder.build(config, deck_size=config["profile"].get("deck_size", 120))
+
+
 def cmd_refresh(args: argparse.Namespace) -> int:
     config = load_config()
     etags = store.read_json(store.HOME / "etags.json", {})
@@ -137,50 +147,70 @@ def cmd_decide(args: argparse.Namespace) -> int:
     card = known.get(full)
     label = f"{card['company']} — {card['title']}" if card else full
     print(f"{verdict}: {label}")
-    feed_builder.build(load_config())
+    _rebuild_feed()
     return 0
 
 
 def cmd_undo(args: argparse.Namespace) -> int:
     store.append_decision({"id": args.id, "verdict": None, "undone": True})
     print(f"undone: {args.id}")
-    feed_builder.build(load_config())
+    _rebuild_feed()
     return 0
 
 
 def cmd_paste(args: argparse.Namespace) -> int:
-    """Read JSONL from stdin and merge it into the decision journal.
+    """Merge exported JSONL from a file, a pipe, or a prompt.
 
-    Exists because `decisions.json` and `decisions.jsonl` are one letter apart and
-    hold incompatible formats. Pasting into the wrong one took the whole store
-    down once; this removes the choice.
+    Three input paths because the obvious one is the least reliable: on Windows,
+    ending stdin needs Ctrl-Z on its own line at the start of the line, and a
+    pasted block usually does not end with a newline, so it lands mid-line and
+    nothing happens.
+
+        Get-Clipboard | python monitor.py paste
+        python monitor.py paste --file swipes.jsonl
     """
-    print("Paste your exported JSONL, then press Ctrl-Z + Enter (Windows) "
-          "or Ctrl-D (mac/Linux):\n")
-    raw = sys.stdin.read()
-    added = 0
+    if args.file:
+        raw = Path(args.file).read_text(encoding='utf-8')
+        where = args.file
+    elif not sys.stdin.isatty():
+        raw = sys.stdin.read()
+        where = 'the pipe'
+    else:
+        print('No input. Use one of:')
+        print('    Get-Clipboard | python monitor.py paste')
+        print('    python monitor.py paste --file swipes.jsonl')
+        return 2
+
+    added = skipped = 0
     for line in raw.splitlines():
-        line = line.strip()
-        if not line:
+        line = line.strip().rstrip(',')
+        if not line or line in ('[', ']'):
             continue
         try:
             record = json.loads(line)
         except json.JSONDecodeError:
-            print(f"  skipped an unreadable line: {line[:60]}")
+            skipped += 1
             continue
-        if not record.get("id"):
+        if not isinstance(record, dict) or not record.get('id'):
+            skipped += 1
             continue
-        record.setdefault("source", "paste")
+        record.setdefault('source', 'paste')
         store.append_decision(record)
         added += 1
+
+    if not added:
+        print('Nothing readable in ' + where + '. Expected one JSON object per line.')
+        return 1
+
     with store.exclusive():
         live = store.compact_decisions()
-    counts = {v: sum(1 for d in live.values() if d.get("verdict") == v)
-              for v in ("applied", "saved", "passed")}
-    print(f"\nMerged {added} records. Store now holds {len(live)} decisions: {counts}")
-    feed_builder.build(load_config())
+    counts = {v: sum(1 for d in live.values() if d.get('verdict') == v)
+              for v in ('applied', 'saved', 'passed')}
+    print('Read ' + str(added) + ' records from ' + where +
+          ((', skipped ' + str(skipped) + ' unreadable line(s)') if skipped else '') + '.')
+    print('Store now holds ' + str(len(live)) + ' decisions: ' + str(counts))
+    _rebuild_feed()
     return 0
-
 
 def cmd_stats(args: argparse.Namespace) -> int:
     data = store.read_json(store.HOME / "feed.json", None)
@@ -221,6 +251,121 @@ def cmd_app(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_check_links(args: argparse.Namespace) -> int:
+    """Test whether saved postings still resolve."""
+    import linkcheck
+
+    print("Checking links...")
+    result = linkcheck.run(include_pool=args.all)
+    print(f"  checked {result['checked']}, {result['dead']} dead")
+    if result["dead"]:
+        ledger = store.load_ledger()
+        for key, entry in ledger.items():
+            card = entry.opportunity or {}
+            if card.get("link_ok") is False:
+                print(f"    DEAD  {card.get('company','?')[:26]:26s} "
+                      f"{card.get('title','?')[:40]}")
+        print("")
+        print("  Dead links are marked on the card, not removed. "
+              "A 404 today can be a repost tomorrow.")
+    _rebuild_feed()
+    return 0
+
+
+def cmd_profile(args: argparse.Namespace) -> int:
+    """Export, import or show the profile."""
+    import profile as profile_mod
+
+    if args.action == "export":
+        path = profile_mod.export(args.path)
+        print(f"Profile written to {path}")
+        print("  Small and hand-editable: skills, locations, weights, exclusions,")
+        print("  and your category keywords. Not the ledger - that is `export`.")
+        return 0
+
+    if args.action == "import":
+        if not args.path:
+            print("Give a file: python monitor.py profile import myprofile.json")
+            return 2
+        result = profile_mod.load(args.path, merge=not args.replace)
+        mode = "replaced" if args.replace else "merged"
+        print(f"Profile {mode}: {result['profile_keys']} keys, "
+              f"{result['categories']} categories.")
+        print("  Previous profile saved beside it as profile.previous.json")
+        _rebuild_feed()
+        return 0
+
+    for line in profile_mod.describe():
+        print(line)
+    return 0
+
+
+def cmd_locations(args: argparse.Namespace) -> int:
+    """Show or switch the active location preset."""
+    import profile as profile_mod
+
+    if not args.preset:
+        config = store.read_json(store.HOME / "config.json", {})
+        active = config.get("profile", {}).get("locations", [])
+        presets = config.get("profile", {}).get("location_presets", {})
+        print(f"Active: {', '.join(active) or 'anywhere'}\n")
+        for name, places in presets.items():
+            mark = "*" if places == active else " "
+            print(f"  {mark} {name:14s} {', '.join(places) or 'anywhere'}")
+        print("\n  python monitor.py locations <preset>")
+        return 0
+
+    places = profile_mod.set_locations(args.preset)
+    print(f"Locations set to: {', '.join(places) or 'anywhere'}")
+    print("  Run `python monitor.py refresh` to pull listings for the new set.")
+    return 0
+
+
+def cmd_salary(args: argparse.Namespace) -> int:
+    """Read a stated pay range out of a description, or estimate one.
+
+    Extraction is exact when the posting publishes a range. Estimation is
+    comparables-based and refuses below five matches, because an estimate from
+    two postings looks identical to one from two hundred.
+    """
+    import salary as salary_mod
+
+    if args.harvest:
+        units = [ats + ':' + slug for ats, slug in sources.HARDWARE_BOARDS]
+        added = salary_mod.harvest(units)
+        total = len(salary_mod.load_corpus())
+        print('Harvested ' + str(added) + ' new comparables; corpus now ' + str(total) + '.')
+        return 0
+
+    text = args.text or ''
+    if args.file:
+        text = Path(args.file).read_text(encoding='utf-8')
+    if not text:
+        print('Paste the description, then Ctrl-Z + Enter (Windows) or Ctrl-D:')
+        text = sys.stdin.read()
+
+    pay = salary_mod.extract(text)
+    if pay:
+        print('')
+        print('  ' + pay.line())
+        if pay.note:
+            print('  ' + pay.note)
+        print('')
+        print('  found in: ...' + pay.context + '...')
+        return 0
+
+    print('')
+    print('  This posting does not state a range.')
+    guess = salary_mod.estimate(args.title or '', args.location or '', args.level)
+    if guess:
+        print('  ' + guess.line())
+        print('  ' + guess.note)
+    else:
+        n = len(salary_mod.load_corpus())
+        print('  No estimate: ' + str(n) + ' comparables, none close enough to this role.')
+        print('  Widen the corpus with:  python monitor.py salary --harvest')
+    return 0
+
 def cmd_publish(args: argparse.Namespace) -> int:
     result = feed_builder.publish(args.dest)
     print(f"Published {result['cards']} cards to {args.dest}/feed.json")
@@ -249,7 +394,25 @@ def main(argv: list[str] | None = None) -> int:
     undo.add_argument("id")
 
     sub.add_parser("stats", help="what is in the store")
-    sub.add_parser("paste", help="merge exported JSONL from stdin")
+    pa = sub.add_parser("paste", help="merge exported JSONL")
+    pa.add_argument("--file", help="read from a file instead of stdin")
+    pr = sub.add_parser("profile", help="export, import or show your profile")
+    pr.add_argument("action", nargs="?", default="show",
+                    choices=["show", "export", "import"])
+    pr.add_argument("path", nargs="?")
+    pr.add_argument("--replace", action="store_true")
+
+    sa = sub.add_parser("salary", help="read or estimate a pay range")
+    sa.add_argument("--text"); sa.add_argument("--file")
+    sa.add_argument("--title", default=""); sa.add_argument("--location", default="")
+    sa.add_argument("--level", choices=["internship","new-grad","senior"])
+    sa.add_argument("--harvest", action="store_true")
+
+    lo = sub.add_parser("locations", help="show or switch the location preset")
+    lo.add_argument("preset", nargs="?")
+
+    cl = sub.add_parser("check-links", help="test whether saved postings still resolve")
+    cl.add_argument("--all", action="store_true", help="also check undecided listings")
 
     app = sub.add_parser("app", help="rebuild the UI against real data and open it")
     app.add_argument("--no-open", action="store_true")
@@ -270,7 +433,9 @@ def main(argv: list[str] | None = None) -> int:
         "refresh": cmd_refresh, "deck": cmd_deck, "stats": cmd_stats,
         "match": cmd_decide, "pass": cmd_decide, "applied": cmd_decide,
         "undo": cmd_undo, "app": cmd_app, "publish": cmd_publish,
-        "paste": cmd_paste,
+        "paste": cmd_paste, "check-links": cmd_check_links,
+        "profile": cmd_profile, "locations": cmd_locations,
+        "salary": cmd_salary,
         "export": lambda a: (print(f"Exported to {backup.export_bundle(a.out)}"), 0)[1],
         "import": lambda a: (print(backup.import_bundle(a.path, a.replace)), 0)[1],
     }

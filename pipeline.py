@@ -376,7 +376,7 @@ def refresh(
         for card in raw_cards:
             verdict = filters.label(
                 card["title"], card["description"], card["location"],
-                categories, profile, precedence,
+                categories, profile, precedence, card.get("company", ""),
             )
             if not verdict.categories:
                 report.dropped_by_filter += 1

@@ -42,8 +42,23 @@ _LEVEL_PATTERNS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
 )
 
 
+#: Word-bounded forms of the patterns above. "intern" must not match "internal",
+#: and "sr " must not match "sr" inside another word.
+_LEVEL_RE: Final[tuple[tuple[str, re.Pattern], ...]] = tuple(
+    (level, re.compile(
+        "|".join(r"\b" + re.escape(n.strip()).replace(r"\ ", r"\s+") + r"\b"
+                 for n in needles),
+        re.I))
+    for level, needles in _LEVEL_PATTERNS
+)
+
+
 def detect_level(title: str, description: str = "") -> str | None:
     """Infer a seniority level from a listing.
+
+    Matching is word-bounded. Substring matching classified every posting whose
+    body contained "internal" or "international" as an internship -- which put
+    $192/hr staff engineer roles into the intern comparables set.
 
     Title evidence outranks description evidence: a junior posting often mentions
     reporting to a senior engineer, and matching on that would drop it.
@@ -53,16 +68,15 @@ def detect_level(title: str, description: str = "") -> str | None:
         does not say. **None is the common case** and must never be treated as a
         mismatch -- most titles carry no level token at all.
     """
-    low_title = f" {(title or '').lower()} "
-    for level, needles in _LEVEL_PATTERNS:
-        if any(n in low_title for n in needles):
+    for level, pattern in _LEVEL_RE:
+        if pattern.search(title or ""):
             return level
 
-    low_desc = (description or "").lower()
-    for level, needles in _LEVEL_PATTERNS:
+    body = description or ""
+    for level, pattern in _LEVEL_RE:
         if level == "senior":
             continue  # too easy to trip on "works with senior engineers"
-        if any(n in low_desc for n in needles):
+        if pattern.search(body):
             return level
     return None
 
@@ -143,6 +157,7 @@ class Labelled:
     title_match: dict[str, bool] = field(default_factory=dict)
     penalties: dict[str, float] = field(default_factory=dict)
     blockers: list[str] = field(default_factory=list)
+    values_flag: list[str] = field(default_factory=list)
     dropped_reason: str | None = None
 
     @property
@@ -158,6 +173,7 @@ def label(
     categories: dict[str, dict],
     profile: dict[str, Any] | None = None,
     precedence: Sequence[str] = (),
+    company: str = "",
 ) -> Labelled:
     """Assign a listing to every category whose filters it satisfies.
 
@@ -218,6 +234,24 @@ def label(
     # --- hard blockers: shelved, never deleted ------------------------------
     out.blockers = detect_blockers(f"{title} {description}", profile)
 
+    # --- values filter -------------------------------------------------------
+    excluded = profile.get("excluded_companies")
+    if excluded is not False:
+        reason = excluded_company(company, excluded if isinstance(excluded, dict) else None)
+        if reason:
+            out.values_flag = ["company"]
+            out.dropped_reason = f"excluded company ({reason})"
+            return out
+
+    if profile.get("avoid_weapons_roles"):
+        hits = weapons_terms_in(title, description)
+        if hits:
+            # Shelved with the matching terms attached, not deleted: a values call
+            # should be visible and reversible, and a regex over prose is not
+            # trustworthy enough to disappear something silently.
+            out.values_flag = hits
+            out.dropped_reason = f"weapons role ({', '.join(hits[:3])})"
+
     return out
 
 
@@ -263,6 +297,99 @@ def detect_blockers(text: str, profile: dict[str, Any]) -> list[str]:
     if needs_sponsor and _NO_SPONSOR.search(text):
         found.append("states no visa sponsorship")
     return found
+
+
+# --- Values filter ---------------------------------------------------------
+
+#: Terms that identify a role as weapons work rather than the company as a defense
+#: company. The distinction is the whole point: a prime that builds missiles also
+#: builds air traffic control, avionics and test equipment, and the same employer
+#: can offer both a role you would take and a role you would not.
+#:
+#: Every term here is unambiguous in a job posting. Words that carry a civilian
+#: sense -- "targeting", "strike", "defense", "security", "tactical" -- are
+#: deliberately excluded, because a filter that fires on marketing copy would quietly
+#: delete roles you actually want and you would never know.
+WEAPONS_TERMS: Final[tuple[str, ...]] = (
+    "missile", "missiles", "munition", "munitions", "warhead", "warheads",
+    "ordnance", "effector", "effectors", "weapon", "weapons", "weaponry",
+    "lethality", "lethal effects", "torpedo", "torpedoes", "artillery",
+    "ballistic missile", "hypersonic weapon", "fire control", "kill chain",
+    "kinetic effects", "precision strike", "loitering munition", "bomb rack",
+    "gun system", "small arms", "explosive ordnance", "targeting pod",
+)
+
+_WEAPONS_RE: Final[re.Pattern] = re.compile(
+    "|".join(r"\b" + re.escape(t).replace(r"\ ", r"\s+") + r"\b" for t in WEAPONS_TERMS),
+    re.I,
+)
+
+
+def weapons_terms_in(title: str, description: str = "") -> list[str]:
+    """Return the weapons terms this listing uses, if any.
+
+    Checks the title and the description, because a prime's posting often has a
+    neutral title and names the program in the body.
+
+    Args:
+        title: Listing title.
+        description: Listing description.
+
+    Returns:
+        The distinct matching terms, lowercased. Empty when none appear.
+    """
+    found = _WEAPONS_RE.findall(f"{title or ''} {description or ''}")
+    return sorted({t.lower() for t in found})
+
+
+#: Companies whose product line is weapons, so no role at them is separable from
+#: that. This is distinct from WEAPONS_TERMS, which flags a weapons *role* at a
+#: company that also does other things -- a term filter is weakest exactly where a
+#: company is most concentrated, because a pure-play maker's postings are the least
+#: likely to name the program in the title.
+#:
+#: Judgment calls, and meant to be edited. Kept in config rather than hard-coded so
+#: they are the user's to set, not this module's.
+DEFAULT_EXCLUDED_COMPANIES: Final[dict[str, str]] = {
+    "anduril": "autonomous weapons, counter-UAS, strike systems",
+    "shield ai": "autonomous combat aircraft",
+    "saronic": "autonomous armed naval vessels",
+    "epirus": "directed-energy weapons",
+    "castelion": "low-cost strike missiles",
+    "aerovironment": "loitering munitions (Switchblade)",
+    "mach industries": "munitions and weapons systems",
+    "firestorm labs": "attack drones",
+
+    # Surveillance. A different objection from weapons -- the product is not
+    # lethal, but the end use is equally outside the builder's control.
+    "tiktok": "mass data collection; surveillance concerns",
+    "bytedance": "TikTok's parent; mass data collection",
+    "flock safety": "nationwide automated licence-plate reader network",
+    "palantir": "mass surveillance and targeting software, incl. ICE",
+    "clearview": "facial recognition built on scraped images",
+    "verkada": "networked surveillance cameras",
+    "nso group": "commercial spyware",
+    "cellebrite": "phone extraction for law enforcement",
+    "paragon solutions": "commercial spyware",
+    "dataminr": "social media surveillance for police and government",
+}
+
+
+def excluded_company(company: str, excluded: dict[str, str] | None = None) -> str | None:
+    """Return why a company is excluded, or None.
+
+    Matching is on a normalized substring, so "Anduril Industries", "Anduril
+    Industries, Inc." and "anduril" all resolve to the same entry.
+    """
+    name = re.sub(r"[^a-z0-9 ]+", " ", (company or "").lower())
+    name = re.sub(r"\s+", " ", name).strip()
+    if not name:
+        return None
+    table = DEFAULT_EXCLUDED_COMPANIES if excluded is None else excluded
+    for key, reason in table.items():
+        if key in name:
+            return reason
+    return None
 
 
 # --- Fingerprints ----------------------------------------------------------

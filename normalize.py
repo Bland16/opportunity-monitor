@@ -282,6 +282,29 @@ _COUNTRIES: Final[dict[str, str]] = {
     "germany": "DE", "france": "FR", "ireland": "IE", "india": "IN",
     "netherlands": "NL", "israel": "IL", "australia": "AU", "japan": "JP",
     "singapore": "SG", "switzerland": "CH", "sweden": "SE", "poland": "PL",
+    "taiwan": "TW", "republic of china": "TW", "roc": "TW",
+    "south korea": "KR", "korea": "KR", "republic of korea": "KR",
+    "hong kong": "HK", "new zealand": "NZ", "spain": "ES", "portugal": "PT",
+    "italy": "IT", "denmark": "DK", "norway": "NO", "finland": "FI",
+    "belgium": "BE", "austria": "AT", "czechia": "CZ", "czech republic": "CZ",
+    "mexico": "MX", "brazil": "BR", "chile": "CL", "uae": "AE",
+    "united arab emirates": "AE", "israel": "IL", "china": "CN",
+}
+
+#: Cities that identify their country without naming it. Postings routinely say
+#: "Hsinchu" or "Eindhoven" with no country attached, and a country-only
+#: preference would miss every one of them.
+_CITY_COUNTRY: Final[dict[str, str]] = {
+    "taipei": "TW", "hsinchu": "TW", "taichung": "TW", "tainan": "TW",
+    "kaohsiung": "TW", "singapore": "SG", "amsterdam": "NL", "eindhoven": "NL",
+    "veldhoven": "NL", "delft": "NL", "rotterdam": "NL", "utrecht": "NL",
+    "berlin": "DE", "munich": "DE", "muenchen": "DE", "hamburg": "DE",
+    "stuttgart": "DE", "dresden": "DE", "toronto": "CA", "vancouver": "CA",
+    "montreal": "CA", "waterloo": "CA", "ottawa": "CA", "calgary": "CA",
+    "tokyo": "JP", "osaka": "JP", "kyoto": "JP", "seoul": "KR",
+    "zurich": "CH", "lausanne": "CH", "tel aviv": "IL", "haifa": "IL",
+    "jerusalem": "IL", "shenzhen": "CN", "shanghai": "CN", "beijing": "CN",
+    "london": "GB", "cambridge uk": "GB", "dublin": "IE",
 }
 _CA_PROVINCES: Final[frozenset[str]] = frozenset(
     {"on", "qc", "bc", "ab", "mb", "sk", "ns", "nb", "nl", "pe", "ontario",
@@ -379,6 +402,11 @@ def parse_location(text: str) -> list[LocationParts]:
                 parts.city = key
             elif parts.city is None:
                 parts.city = key
+
+        # A bare city can still name its country: "Hsinchu" is unambiguous even
+        # though the posting never says Taiwan.
+        if parts.country is None and parts.city in _CITY_COUNTRY:
+            parts.country = _CITY_COUNTRY[parts.city]
 
         out.append(parts)
     return out or [LocationParts(raw=raw)]

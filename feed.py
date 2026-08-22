@@ -114,6 +114,8 @@ def _public_card(card: dict, ranked: ranker.Ranked, lane: str | None = None) -> 
         "referral": bool(card.get("referral")),
         "warmth": card.get("warmth"),
         "still_live": None if card.get("origin") == "manual" else True,
+        "link_ok": card.get("link_ok"),
+        "link_note": card.get("link_note"),
     }
     return out
 

@@ -237,9 +237,11 @@ def simplify_fetchers(etags: dict[str, str] | None = None) -> dict[str, Any]:
 #: probing all three, and it removes the wrong-company hazard entirely -- a bare
 #: slug guess once resolved to a fintech that happens to share a name with a
 #: humanoid-robot company.
+#: Weapons-only makers are absent by choice, not oversight -- see
+#: filter.DEFAULT_EXCLUDED_COMPANIES. No point spending requests on boards
+#: whose every listing gets dropped downstream.
 HARDWARE_BOARDS: Final[tuple[tuple[str, str], ...]] = (
     ("ashby", "h3x-technologies"),
-    ("greenhouse", "andurilindustries"),
     ("greenhouse", "figureai"),
     ("greenhouse", "apptronik"),
     ("greenhouse", "astranis"),
@@ -257,7 +259,6 @@ HARDWARE_BOARDS: Final[tuple[tuple[str, str], ...]] = (
     ("greenhouse", "neuralink"),
     ("greenhouse", "tenstorrent"),
     ("greenhouse", "vardaspace"),
-    ("ashby", "saronic"),
     ("ashby", "skydio"),
     ("ashby", "serverobotics"),
     ("ashby", "physicalintelligence"),
@@ -265,8 +266,6 @@ HARDWARE_BOARDS: Final[tuple[tuple[str, str], ...]] = (
     ("ashby", "cerebras"),
     ("ashby", "windborne-systems"),
     ("lever", "zoox"),
-    ("lever", "shieldai"),
-    ("lever", "hermeus"),
     ("lever", "velo3d"),
     ("lever", "dexterity"),
     ("lever", "brightmachines"),
