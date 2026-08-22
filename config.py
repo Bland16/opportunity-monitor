@@ -41,7 +41,13 @@ CONFIG_DIR: Final[Path] = Path.home() / ".job_monitor"
 CONFIG_PATH: Final[Path] = CONFIG_DIR / "config.json"
 
 #: Categories seeded into a fresh config and always guaranteed to exist.
-DEFAULT_CATEGORIES: Final[tuple[str, ...]] = ("jobs", "programs", "leadership", "research")
+DEFAULT_CATEGORIES: Final[tuple[str, ...]] = (
+    "jobs",
+    "programs",
+    "leadership",
+    "research",
+    "ambassador",
+)
 
 #: Current on-disk schema version.
 SCHEMA_VERSION: Final[int] = 2
@@ -170,6 +176,37 @@ def _config_from_dict(data: object) -> AppConfig:
 # --- Public API ------------------------------------------------------------
 
 
+def _atomic_write(path: Path, payload: str) -> None:
+    """Write ``payload`` to ``path`` atomically.
+
+    Both writes in this module used ``write_text`` directly, so a crash mid-write
+    truncated the file and lost every configured category.
+
+    Args:
+        path: Destination file.
+        payload: Complete file contents.
+    """
+    import os
+    import tempfile
+
+    handle = tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=path.parent, prefix=path.name + ".",
+        suffix=".tmp", delete=False,
+    )
+    try:
+        with handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(handle.name, path)
+    except OSError:
+        try:
+            os.unlink(handle.name)
+        except OSError:
+            pass
+        raise
+
+
 def _ensure_config_file(path: Path) -> None:
     """Create the config directory and a fresh, empty config file if missing.
 
@@ -180,10 +217,7 @@ def _ensure_config_file(path: Path) -> None:
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists():
-        path.write_text(
-            json.dumps(_config_to_dict(_empty_config()), indent=2),
-            encoding="utf-8",
-        )
+        _atomic_write(path, json.dumps(_config_to_dict(_empty_config()), indent=2))
 
 
 def load_config(path: Path = CONFIG_PATH) -> AppConfig:
@@ -238,6 +272,6 @@ def save_config(config: AppConfig, path: Path = CONFIG_PATH) -> None:
     payload = json.dumps(_config_to_dict(config), indent=2)
 
     try:
-        path.write_text(payload, encoding="utf-8")
+        _atomic_write(path, payload)
     except OSError as exc:
         raise ConfigError(f"Could not write config file {path}: {exc}.") from exc

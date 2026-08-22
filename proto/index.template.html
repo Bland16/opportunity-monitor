@@ -1,0 +1,949 @@
+<title>Opportunity Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Pixelify+Sans:wght@400;600;700&family=Nunito:wght@400;600;700&display=swap">
+<style>
+:root{
+  --outline:#291d35; --ink:#473953; --dust:#827388; --cream:#fdedd4;
+  --blond:#facc76; --cloth:#ff85ac; --clothsh:#d35181; --rose:#f65574;
+  --minthi:#9dd7bf; --mint:#6bb294; --eye:#348356; --steel:#446b8a;
+
+  --bg:var(--cream); --panel:#fff8ec; --panel2:#f6e6cd; --panel3:#eddcc0;
+  --text:var(--outline); --muted:#7a6a86; --line:var(--outline);
+  --accent:var(--cloth); --ok:var(--eye); --warn:var(--rose);
+  --scrim:rgba(41,29,53,.82);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#181120; --panel:#2a2036; --panel2:#221a2d; --panel3:#191223;
+    --text:var(--cream); --muted:#a294ad; --line:#0d0a14;
+    --ok:var(--minthi); --scrim:rgba(13,10,20,.86);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#181120; --panel:#2a2036; --panel2:#221a2d; --panel3:#191223;
+  --text:var(--cream); --muted:#a294ad; --line:#0d0a14;
+  --ok:var(--minthi); --scrim:rgba(13,10,20,.86);
+}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0; background:var(--bg); color:var(--text);
+  font-family:Nunito,ui-sans-serif,system-ui,sans-serif; font-weight:600;
+  overflow:hidden; -webkit-user-select:none; user-select:none}
+img{image-rendering:pixelated}
+/* Press Start 2P carries names and numbers. Pixelify Sans carries UI chrome.
+   Nunito carries anything longer than a label. */
+.ps{font-family:"Press Start 2P",monospace; font-weight:400; line-height:1.55}
+button,.tag,.badge2,.nav span,h2,h3,label,.skill,.pick{
+  font-family:"Pixelify Sans",monospace; font-weight:700}
+
+#app{height:100%; display:flex; flex-direction:column; max-width:520px; margin:0 auto;
+  border-left:3px solid var(--line); border-right:3px solid var(--line); background:var(--bg)}
+header{flex:0 0 auto; background:var(--panel2); border-bottom:3px solid var(--line)}
+footer{flex:0 0 auto; background:var(--panel2); border-top:3px solid var(--line)}
+main{flex:1 1 auto; position:relative; overflow:hidden}
+
+.topbar{display:flex; align-items:center; gap:10px; padding:9px 10px}
+.wordmark{flex:1; font-size:11px}
+.wordmark b{color:var(--accent)}
+.avatar{flex:0 0 auto; width:50px; height:50px; border:3px solid var(--line);
+  background:var(--panel); cursor:pointer; display:grid; place-items:center; padding:0; position:relative}
+.avatar img{width:44px;height:44px}
+.avatar .dot{position:absolute; top:-6px; right:-6px; width:16px; height:16px;
+  background:var(--warn); border:3px solid var(--line); border-radius:50%}
+
+.nudge{display:flex; align-items:center; gap:9px; padding:8px 10px;
+  background:var(--warn); color:#fff; font-size:12px; border-top:3px solid var(--line)}
+.nudge b{font-family:"Pixelify Sans",monospace; font-size:11px}
+.nudge button{margin-left:auto; flex:0 0 auto; background:var(--panel); color:var(--text);
+  border:3px solid var(--line); border-bottom-width:6px; cursor:pointer; font-size:10px; padding:4px 9px}
+.nudge button:active{border-bottom-width:3px; transform:translateY(3px)}
+
+.deckwrap{position:absolute; inset:0; display:flex; flex-direction:column}
+.stage{flex:1; position:relative; margin:10px 76px 10px 10px}
+.card{position:absolute; inset:0; background:var(--panel); border:3px solid var(--line);
+  display:flex; flex-direction:column; overflow:hidden; will-change:transform; touch-action:none}
+.card.behind{transform:scale(.965) translateY(9px)}
+
+.pic{position:relative; flex:0 0 auto; height:168px; background:var(--panel3);
+  border-bottom:3px solid var(--line); display:grid; place-items:center; overflow:hidden}
+.pic img.face{width:148px;height:148px}
+.pic .badges{position:absolute; top:6px; left:6px; display:flex; gap:4px; flex-wrap:wrap;
+  max-width:calc(100% - 48px)}
+.badge2{display:flex; align-items:center; gap:4px; font-size:9px; padding:3px 6px;
+  background:var(--scrim); color:#fff; border:2px solid var(--line)}
+.badge2 img{width:12px;height:12px}
+.pic .editpin{position:absolute; top:6px; right:6px}
+
+.ident{flex:0 0 auto; padding:11px 12px 9px; border-bottom:3px solid var(--line);
+  background:var(--panel2); text-align:center}
+.company{font-size:13px; margin:0; word-break:break-word}
+.role{font-size:13px; color:var(--muted); margin:8px 0 0;
+  font-family:"Pixelify Sans",monospace; font-weight:700}
+.meta{display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap;
+  margin:10px 0 0; font-size:14px; font-family:Nunito,sans-serif; font-weight:700;
+  font-variant-numeric:tabular-nums; letter-spacing:.01em}
+.meta img{width:18px;height:18px; vertical-align:-4px}
+.meta span{white-space:nowrap}
+.meta .sep{color:var(--muted)}
+.fuse{display:inline-flex; gap:2px}
+.fuse i{width:8px;height:14px; border:2px solid var(--line); background:var(--panel)}
+.fuse i.on{background:var(--warn)}
+
+.cardbody{flex:1; overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y; padding:10px 12px}
+.reqs{border:3px solid var(--line); background:var(--panel2)}
+.reqs h3{margin:0; padding:6px 8px; font-size:9px; border-bottom:3px solid var(--line);
+  background:var(--panel3)}
+.reqs ul{list-style:none; margin:0; padding:7px 9px; display:grid; gap:4px}
+.reqs li{display:flex; gap:8px; align-items:flex-start; font-size:12px; line-height:1.35; font-weight:400}
+.reqs li i{font-style:normal; font-family:"Pixelify Sans",monospace; font-weight:700; flex:0 0 auto}
+.reqs li.have i{color:var(--ok)}
+.reqs li.miss i{color:var(--warn)} .reqs li.miss{color:var(--muted)}
+.desc{margin-top:10px; font-size:13px; line-height:1.5; font-weight:400}
+.desc.clip{display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden}
+.more{background:none; border:0; color:var(--accent); cursor:pointer; padding:5px 0; font-size:11px}
+.tags{display:flex; gap:5px; flex-wrap:wrap; margin-top:9px}
+.tag{font-size:9px; padding:3px 6px; border:2px solid var(--line); color:var(--muted)}
+
+.cardfoot{flex:0 0 auto; border-top:3px solid var(--line); background:var(--panel2);
+  padding:8px 10px; display:flex; gap:8px; align-items:center}
+.applybtn{flex:1; text-align:center; padding:10px 8px; border:3px solid var(--line);
+  border-bottom-width:6px; background:var(--accent); color:var(--outline);
+  text-decoration:none; font-size:10px; font-family:"Pixelify Sans",monospace; font-weight:700}
+.applybtn:active{border-bottom-width:3px; transform:translateY(3px)}
+.src{font-size:9px; color:var(--muted); max-width:36%; overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap; font-family:"Pixelify Sans",monospace}
+
+.stamp{position:absolute; top:26px; font-size:15px; padding:8px 13px; border:5px solid;
+  opacity:0; pointer-events:none; z-index:4; font-family:"Press Start 2P",monospace}
+.stamp.yes{left:14px; color:var(--ok); border-color:var(--ok); transform:rotate(-11deg)}
+.stamp.no{right:14px; color:var(--warn); border-color:var(--warn); transform:rotate(11deg)}
+.stamp.up{left:50%; margin-left:-74px; top:10px; color:var(--steel); border-color:var(--steel)}
+
+.rail{position:absolute; right:9px; top:50%; transform:translateY(-50%);
+  display:flex; flex-direction:column; gap:9px; z-index:5}
+.rail button{width:56px; height:56px; padding:0; border:3px solid var(--line);
+  border-bottom-width:6px; background:var(--panel); cursor:pointer; display:grid; place-items:center}
+.rail button.sm{height:38px; border-bottom-width:5px}
+.rail button.sm img{width:24px;height:24px}
+.rail img{width:34px;height:34px}
+.rail button:active{border-bottom-width:3px; transform:translateY(3px)}
+
+.screen{position:absolute; inset:0; overflow-y:auto; padding:12px; display:none}
+.screen.on{display:block}
+/* .screen.on would otherwise outrank .deckwrap and collapse the flex column,
+   leaving .stage at zero height and the card invisible. */
+.deckwrap.screen.on{display:flex}
+.stage{min-height:0}
+h2{font-size:11px; margin:0 0 5px}
+.sub{font-size:11px; color:var(--muted); margin-bottom:12px; font-weight:400}
+.tabs{display:flex; gap:6px; margin-bottom:12px}
+.tabs button{flex:1; padding:9px; border:3px solid var(--line); border-bottom-width:5px;
+  background:var(--panel); color:var(--muted); cursor:pointer; font-size:10px}
+.tabs button[aria-pressed="true"]{background:var(--accent); color:var(--outline)}
+
+.grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px}
+.jcard{border:3px solid var(--line); background:var(--panel); position:relative; overflow:hidden}
+.jcard .jpic{position:relative; height:96px; background:var(--panel3);
+  border-bottom:3px solid var(--line); display:grid; place-items:center}
+.jcard .jpic img{width:80px;height:80px}
+.jcard .jbody{padding:8px}
+.jco{font-size:9px; line-height:1.55; word-break:break-word}
+.jrole{font-size:11px; color:var(--muted); margin-top:5px;
+  font-family:"Pixelify Sans",monospace; font-weight:700}
+.jmeta{font-size:11px; margin-top:6px; font-family:Nunito,sans-serif;
+  font-weight:700; color:var(--accent); font-variant-numeric:tabular-nums}
+.jcard.dead{filter:grayscale(1) opacity(.6)}
+.jcard .edit{position:absolute; top:5px; right:5px}
+.jcard.framed{border:0; background:transparent}
+.jcard.framed .fr{width:100%; display:block}
+.jcard.framed .inset{position:absolute; inset:14% 13% 11%; display:flex; flex-direction:column;
+  align-items:center; text-align:center}
+.jcard.framed .inset img{width:46px;height:46px; border-radius:50%; border:3px solid var(--outline)}
+.jcard.framed .inset .jco{font-size:8px; margin-top:6px; color:var(--outline)}
+.jcard.framed .inset .jrole{font-size:9px; margin-top:3px; color:var(--ink)}
+
+.edit{width:26px; height:26px; padding:0; border:2px solid var(--line); background:var(--panel);
+  color:var(--text); cursor:pointer; font-size:11px; display:grid; place-items:center}
+.edit:hover{background:var(--accent); color:var(--outline)}
+
+.row{border:3px solid var(--line); background:var(--panel); padding:11px; margin-bottom:9px;
+  position:relative}
+.row>b{font-family:"Pixelify Sans",monospace; font-size:12px}
+.row .edit{position:absolute; top:8px; right:8px}
+.tl{margin-top:9px; border-left:3px solid var(--line); padding-left:10px}
+.tl div{font-size:11px; padding:3px 0; font-weight:400}
+.tl div b{color:var(--accent); font-size:10px; font-family:"Pixelify Sans",monospace}
+.tl div.future{color:var(--steel)}
+
+/* Applications read as a message list: one thread per application. */
+.thread{display:flex; gap:10px; align-items:center; border:3px solid var(--line);
+  background:var(--panel); padding:9px; margin-bottom:8px; cursor:pointer; width:100%;
+  text-align:left; color:var(--text); font-family:inherit}
+.thread:active{transform:translateY(2px)}
+.thread>img{width:46px;height:46px; border:3px solid var(--line); background:var(--panel3);
+  flex:0 0 auto}
+/* These are spans inside a span, so they need an explicit block display or the
+   company, role and status all flow together on one line. */
+.thread .tmid{flex:1; min-width:0; display:flex; flex-direction:column; gap:5px}
+.thread .tco{display:block; font-size:9px; font-family:"Press Start 2P",monospace;
+  line-height:1.5; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.thread .trole{display:block; font-size:11px; color:var(--muted);
+  font-family:"Pixelify Sans",monospace; font-weight:700;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.thread .tlast{display:block; font-size:11px; font-weight:400; color:var(--text);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.thread .tright{flex:0 0 auto; text-align:right; font-family:Nunito,sans-serif;
+  font-weight:700; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums}
+.thread .tright .pill{display:block; margin-top:5px; padding:2px 6px;
+  border:2px solid var(--line); background:var(--panel2); color:var(--accent)}
+.thread .tright .pill.wait{color:var(--muted)}
+.thread .tright .pill.soon{background:var(--steel); color:#fff}
+.thread .tright .pill.warnpill{background:var(--warn); color:#fff}
+
+.thdr{border:3px solid var(--line); background:var(--panel2); padding:11px; margin-bottom:10px;
+  position:relative}
+.thdr .edit{position:absolute; top:8px; right:8px}
+.thdr .portalrow{display:flex; gap:7px; margin-top:10px; align-items:center}
+.portal{flex:1; text-align:center; padding:9px; border:3px solid var(--line);
+  border-bottom-width:6px; background:var(--accent); color:var(--outline);
+  text-decoration:none; font-size:10px; font-family:"Pixelify Sans",monospace; font-weight:700}
+.portal:active{border-bottom-width:3px; transform:translateY(3px)}
+.msg{display:flex; gap:8px; margin-bottom:9px; align-items:flex-end}
+.msg .bub{max-width:78%; border:3px solid var(--line); padding:8px 10px; font-size:12px;
+  font-weight:400; line-height:1.4}
+.msg.them .bub{background:var(--panel); border-bottom-left-radius:0}
+.msg.me{flex-direction:row-reverse}
+.msg.me .bub{background:var(--accent); color:var(--outline)}
+.msg.future .bub{background:var(--panel2); border-style:dashed; color:var(--steel)}
+.msg .when{font-size:8px; color:var(--muted); font-family:"Pixelify Sans",monospace;
+  font-weight:700; flex:0 0 auto; padding-bottom:3px}
+.msg .bub b{font-family:"Pixelify Sans",monospace; font-size:10px; display:block;
+  margin-bottom:3px}
+.bar{height:20px; border:3px solid var(--line); background:var(--panel2); display:flex}
+.bar i{background:var(--accent)}
+.big{font-size:20px; margin:9px 0}
+.stats{display:flex; gap:6px; flex-wrap:wrap; margin:9px 0 14px}
+.stat{border:3px solid var(--line); background:var(--panel); padding:7px 9px; font-size:9px;
+  font-family:"Pixelify Sans",monospace; font-weight:700}
+.stat b{display:block; font-size:13px; color:var(--accent);
+  font-family:"Press Start 2P",monospace; margin-bottom:4px}
+
+.empty{padding:38px 18px; text-align:center; color:var(--muted); font-size:12px; font-weight:400}
+.empty b{display:block; color:var(--text); font-size:11px; margin-bottom:10px;
+  font-family:"Pixelify Sans",monospace}
+.btn{padding:9px 14px; border:3px solid var(--line); border-bottom-width:6px;
+  background:var(--accent); color:var(--outline); cursor:pointer; font-size:10px; margin-right:6px}
+.btn:active{border-bottom-width:3px; transform:translateY(3px)}
+.btn.ghost{background:var(--panel); color:var(--text)}
+
+.sheet{position:absolute; inset:0; background:var(--bg); z-index:20; overflow-y:auto;
+  padding:14px; display:none}
+.sheet.on{display:block}
+.sheet .close{float:right; border:3px solid var(--line); background:var(--panel);
+  color:var(--text); cursor:pointer; padding:6px 10px; font-size:10px}
+.who{display:flex; align-items:center; gap:11px; margin-bottom:14px}
+.who img{width:70px;height:93px}
+.who b{font-size:11px; display:block; font-family:"Press Start 2P",monospace}
+.who span{font-size:11px; color:var(--muted); font-weight:400}
+.hub{display:grid; grid-template-columns:1fr 1fr; gap:9px}
+.hub button{display:flex; flex-direction:column; align-items:flex-start; gap:5px; padding:11px;
+  border:3px solid var(--line); border-bottom-width:6px; background:var(--panel);
+  color:var(--text); cursor:pointer; text-align:left; font-size:11px}
+.hub button:active{border-bottom-width:3px; transform:translateY(3px)}
+.hub button img{width:22px;height:22px}
+.hub button em{font-style:normal; font-family:Nunito,sans-serif; font-weight:400;
+  font-size:10px; color:var(--muted); line-height:1.35}
+.back{border:3px solid var(--line); background:var(--panel); color:var(--text); cursor:pointer;
+  padding:6px 10px; font-size:10px; margin-bottom:12px}
+label{display:block; font-size:9px; margin:10px 0 4px; color:var(--muted); letter-spacing:.05em}
+input,textarea{width:100%; border:3px solid var(--line); background:var(--panel2);
+  color:var(--text); padding:9px; font:inherit; font-size:12px; font-weight:600}
+textarea{min-height:64px}
+.pickrow{display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-top:5px}
+.pick{padding:10px 8px; border:3px solid var(--line); border-bottom-width:5px;
+  background:var(--panel); color:var(--text); cursor:pointer; font-size:10px; text-align:left}
+.pick[aria-pressed="true"]{background:var(--accent); color:var(--outline)}
+.followup{border:3px dashed var(--line); background:var(--panel2); padding:10px; margin-top:10px;
+  font-size:11px; font-weight:400}
+.followup b{font-family:"Pixelify Sans",monospace}
+.skill{display:inline-flex; align-items:center; gap:6px; border:2px solid var(--line);
+  padding:4px 8px; margin:3px 4px 0 0; font-size:10px; background:var(--panel2); cursor:pointer}
+.skill em{font-style:normal; color:var(--muted)}
+
+.nav{display:flex}
+.nav button{flex:1; padding:9px 3px; border:0; border-right:3px solid var(--line);
+  background:var(--panel2); color:var(--muted); cursor:pointer; font-size:8px;
+  display:flex; flex-direction:column; align-items:center; gap:4px}
+.nav button:last-child{border-right:0}
+.nav button[aria-current="true"]{background:var(--panel); color:var(--text)}
+.nav img{width:22px;height:22px}
+.nav .badge{font-size:8px; background:var(--warn); color:#fff; padding:1px 4px; min-width:14px;
+  border:2px solid var(--line); font-style:normal}
+button:focus-visible,a:focus-visible{outline:3px solid var(--accent); outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div id="app">
+  <header>
+    <div class="topbar">
+      <div class="wordmark ps">OPPORTUNITY <b>MONITOR</b></div>
+      <button class="avatar" id="avatarBtn" title="Profile, preferences, add a coffee date">
+        <img id="avatarImg" alt="Your profile"><span class="dot" id="avatarDot" hidden></span>
+      </button>
+    </div>
+    <div class="nudge" id="nudge" hidden></div>
+  </header>
+
+  <main>
+    <div class="deckwrap screen on" id="scr-deck">
+      <div class="stage" id="stage"></div>
+      <div class="rail">
+        <button data-act="save" title="Match (right arrow)"><img id="ic-match" alt="Match"></button>
+        <button data-act="pass" title="Pass (left arrow)"><img id="ic-pass" alt="Pass"></button>
+        <button data-act="applied" class="sm" title="Applied (up arrow)"><img id="ic-applied" alt="Applied"></button>
+        <button data-act="undo" class="sm" title="Undo (z)"><img id="ic-undo" alt="Undo"></button>
+      </div>
+    </div>
+    <div class="screen" id="scr-matches"></div>
+    <div class="screen" id="scr-coll"></div>
+    <div class="sheet" id="sheet"></div>
+  </main>
+
+  <footer><nav class="nav" id="nav"></nav></footer>
+</div>
+
+<script>
+const SPRITES = __SPRITES__;
+const FEED    = __FEED__;
+const S = n => SPRITES[n] || "";
+const face = i => S("jobs/face_" + String(i).padStart(2,"0"));
+
+/* Name the destination on the button. "VIEW POSTING" hides the fact that the
+   apply URL is already known for every scraped listing. */
+const BOARDS=[["greenhouse.io","GREENHOUSE"],["lever.co","LEVER"],["ashbyhq.com","ASHBY"],
+  ["myworkdayjobs.com","WORKDAY"],["smartrecruiters.com","SMARTRECRUITERS"],
+  ["icims.com","ICIMS"],["etap.nsf.gov","NSF ETAP"],["zintellect.com","ZINTELLECT"]];
+function boardName(url){
+  if(!url) return null;
+  const host=url.replace(/^https?:\/\//,"").split("/")[0];
+  const hit=BOARDS.find(b=>host.endsWith(b[0])||host.includes(b[0]));
+  return hit ? hit[1] : host.replace(/^www\./,"").toUpperCase();
+}
+
+const state = {screen:"deck", tab:"all", decisions:{}, undoStack:[], dwellStart:0,
+               coffeeSource:null, thread:null};
+
+/* Every card the page knows about, from any list. The deck excludes decided
+   cards by design, so a lookup limited to it can never find a match made before
+   this session or brought in by an import. */
+const CARDS = (() => {
+  const index = {};
+  for (const list of [FEED.deck, FEED.matches || [], FEED.exflings || []]) {
+    for (const card of list) if (card && card.id && !index[card.id]) index[card.id] = card;
+  }
+  return index;
+})();
+
+/* Seed the session from the feed, so decisions already recorded on your machine
+   show up without being re-swiped. */
+(function seedDecisions(){
+  for (const card of (FEED.matches || []).concat(FEED.exflings || [])) {
+    if (!card.id || state.decisions[card.id]) continue;
+    state.decisions[card.id] = {
+      verdict: card.verdict || "saved", reason: null, dwell_ms: 0,
+      at: Date.parse(card.decided_at) || Date.now(), fromFeed: true,
+    };
+  }
+})();
+
+const EXFLING_IDS = new Set((FEED.exflings || []).map(c => c.id));
+
+const pool      = () => FEED.deck.filter(o => !state.decisions[o.id]);
+const savedList = () => Object.keys(state.decisions)
+  .filter(id => {const d = state.decisions[id];
+                 return d && (d.verdict === "saved" || d.verdict === "applied") && CARDS[id];})
+  .map(id => CARDS[id]);
+const ageLabel  = d => d==null ? "undated" : (d<1 ? Math.max(1,Math.round(d*24))+"h" : Math.round(d)+"d");
+const E = what => `<button class="edit" title="Edit ${what}" onclick="event.stopPropagation();`+
+  `alert('Edit ${what.replace(/'/g,'')} \\u2014 every record in the app is editable.')">&#9998;</button>`;
+
+/* ---------------- deck card ---------------- */
+function cardHTML(o){
+  const badges=[];
+  if(o.origin==="manual") badges.push(["icons/coffee","COFFEE"+(o.warmth?" · "+o.warmth.toUpperCase():"")]);
+  if(o.lane==="boundary") badges.push(["icons/wildcard","OUTSIDE YOUR TYPE"]);
+  if(o.lane==="blind")    badges.push(["icons/blind_date","BLIND DATE"]);
+  if(o.referral)          badges.push(["icons/referral","REFERRAL"]);
+
+  let fuse="";
+  if(o.date_source==="source" && o.days_left!=null && o.urgency>0){
+    const t=6, on=Math.max(1,Math.round(t*(o.days_left/o.ttl_days)));
+    fuse=`<span class="sep">·</span><span class="fuse">`+
+      Array.from({length:t},(_,i)=>`<i class="${i<on?"on":""}"></i>`).join("")+
+      `</span>${Math.round(o.days_left)}d`;
+  }
+  const reqs=o.requirements||[], haveN=reqs.filter(r=>r.have).length;
+
+  return `
+  <div class="stamp yes">MATCH</div><div class="stamp no">PASS</div><div class="stamp up">APPLIED</div>
+  <div class="pic">
+    <img class="face" src="${face(o.portrait_index)}" alt="">
+    ${badges.length?`<div class="badges">${badges.map(([i,t])=>
+      `<span class="badge2"><img src="${S(i)}" alt="">${t}</span>`).join("")}</div>`:""}
+    <span class="editpin">${E("this listing")}</span>
+  </div>
+  <div class="ident">
+    <h1 class="company ps">${o.company.toUpperCase()}</h1>
+    <div class="role">${o.title}</div>
+    <div class="meta">
+      <span><img src="${S("icons/"+o.statusIcon)}" alt="">${ageLabel(o.age_days)}</span>
+      <span class="sep">·</span><span>${o.interest_pct}% MATCH</span>
+      ${o.fit_pct!=null?`<span class="sep">·</span><span>${o.fit_pct}% FIT</span>`:""}${fuse}
+    </div>
+  </div>
+  <div class="cardbody">
+    ${reqs.length?`<div class="reqs">
+      <h3>WHAT THEY WANT — YOU MATCH ${haveN} OF ${reqs.length}</h3>
+      <ul>${reqs.map(r=>`<li class="${r.have?"have":"miss"}">
+        <i>${r.have?"✓":"✕"}</i><span>${r.text}</span></li>`).join("")}</ul></div>`:""}
+    <div class="desc clip">${o.description}</div>
+    <button class="more" onclick="const d=this.previousElementSibling;d.classList.toggle('clip');
+      this.textContent=d.classList.contains('clip')?'▾ full description':'▴ less'">▾ full description</button>
+    <div class="tags">${o.tags.slice(0,4).map(t=>`<span class="tag">${t}</span>`).join("")}
+      ${o.tags.length>4?`<span class="tag">+${o.tags.length-4}</span>`:""}</div>
+  </div>
+  <div class="cardfoot">
+    <a class="applybtn" href="${o.apply_url||"#"}" target="_blank" rel="noopener">
+      ${o.apply_url?"APPLY ON "+boardName(o.apply_url)+" ↗":"NO LINK — ADD ONE"}</a>
+    <span class="src">opens in a new tab</span>
+  </div>`;
+}
+
+function renderDeck(){
+  const p=pool(); stage.innerHTML="";
+  if(!p.length){
+    const swiped=Object.keys(state.decisions).length;
+    const pool=(FEED.stats&&FEED.stats.pool)||0;
+    const shown=FEED.deck.length;
+    const held=Math.max(0, pool - shown);
+    const when=(FEED.last_refresh_at||FEED.generated_at||"").slice(0,16).replace("T"," ");
+    // Running out of this batch is not running out of jobs: the deck is a page
+    // off a much larger pool, and a refresh is what brings in new postings.
+    stage.innerHTML=`<div class="empty">
+      <b>${swiped?"THAT IS THE BATCH":"NOTHING TO SWIPE"}</b>
+      ${swiped?`You went through all ${shown}.`:""}
+      ${held?`<br><br><b style="color:var(--accent)">${held} more waiting</b>
+        in the pool \u2014 they load on the next refresh.`
+            :`<br><br>No undecided listings left in the pool.`}
+      <br><br>Last refresh ${when||"unknown"}.
+      <div class="followup" style="text-align:left;margin-top:14px">
+        <b>To pull new postings</b><br>
+        Run <b>python monitor.py refresh</b> on your machine, then
+        <b>python monitor.py app</b>. New listings appear within minutes of going up.
+      </div>
+      ${swiped?`<div style="margin-top:12px">
+        <button class="btn" data-hub="export">EXPORT ${swiped} SWIPES</button></div>`:""}
+      </div>`;
+    return;
+  }
+  if(p[1]){const b=document.createElement("div"); b.className="card behind";
+    b.innerHTML=cardHTML(p[1]); stage.appendChild(b);}
+  const top=document.createElement("div"); top.className="card"; top.dataset.id=p[0].id;
+  top.innerHTML=cardHTML(p[0]); stage.appendChild(top); bindDrag(top);
+  state.dwellStart=performance.now();
+}
+
+/* ---------------- swipe ---------------- */
+function bindDrag(el){
+  let sx=0,sy=0,dx=0,dy=0,active=false,locked=null;
+  const body=el.querySelector(".cardbody");
+  const yes=el.querySelector(".stamp.yes"),no=el.querySelector(".stamp.no"),up=el.querySelector(".stamp.up");
+  let startedInBody=false;
+  el.addEventListener("pointerdown",e=>{
+    if(e.target.closest("a,button"))return;
+    startedInBody=!!e.target.closest(".cardbody");
+    active=true; locked=null; dx=dy=0; sx=e.clientX; sy=e.clientY; el.style.transition="none";
+  });
+  el.addEventListener("pointermove",e=>{
+    if(!active)return; dx=e.clientX-sx; dy=e.clientY-sy;
+    if(locked===null){
+      if(Math.abs(dx)<6&&Math.abs(dy)<6)return;
+      const canScroll=body.scrollHeight>body.clientHeight+2;
+      // Only a gesture that began inside the scrollable body can become a scroll.
+      // Starting on the portrait or the company block always means a swipe, which
+      // is what makes swipe-up-to-apply reachable at all.
+      const mightScroll=startedInBody && canScroll;
+      locked=(mightScroll && Math.abs(dy)>Math.abs(dx)*1.2 && Math.abs(dy)<110)
+             ? "scroll" : "drag";
+      if(locked==="drag") el.setPointerCapture(e.pointerId);
+    }
+    if(locked!=="drag")return;
+    e.preventDefault();
+    el.style.transform=`translate(${dx}px,${dy}px) rotate(${dx*.05}deg)`;
+    const w=el.clientWidth;
+    yes.style.opacity=Math.max(0,Math.min(1,dx/(w*.35)));
+    no.style.opacity =Math.max(0,Math.min(1,-dx/(w*.35)));
+    up.style.opacity =Math.max(0,Math.min(1,-dy/160-Math.abs(dx)/200));
+  });
+  const end=()=>{
+    if(!active)return; active=false;
+    if(locked!=="drag"){locked=null;return;} locked=null;
+    const th=el.clientWidth*.35;
+    el.style.transition="transform .18s ease-out, opacity .18s";
+    if(dy<-130&&Math.abs(dx)<90) return commit("applied",el,0,-800);
+    if(dy> 150&&Math.abs(dx)<90) return commit("passed",el,-800,dy,"timing");
+    if(dx> th) return commit("saved",el,800,dy);
+    if(dx<-th) return commit("passed",el,-800,dy);
+    el.style.transform=""; yes.style.opacity=no.style.opacity=up.style.opacity=0; dx=dy=0;
+  };
+  el.addEventListener("pointerup",end); el.addEventListener("pointercancel",end);
+}
+function commit(verdict,el,tx,ty,reason){
+  state.decisions[el.dataset.id]={verdict,reason:reason||null,
+    dwell_ms:Math.round(performance.now()-state.dwellStart), at:Date.now()};
+  state.undoStack.push(el.dataset.id);
+  el.style.transform=`translate(${tx}px,${ty}px) rotate(${tx*.04}deg)`; el.style.opacity="0";
+  setAvatar(verdict==="passed"?"neutral":"happy");
+  setTimeout(()=>setAvatar(FEED.nudges.length?"nagging":"neutral"),950);
+  setTimeout(renderAll,170);
+}
+function act(a){
+  if(a==="undo"){const id=state.undoStack.pop(); if(id){delete state.decisions[id]; renderAll();} return;}
+  const el=stage.querySelector(".card:not(.behind)"); if(!el)return;
+  el.style.transition="transform .18s ease-out, opacity .18s";
+  if(a==="save")commit("saved",el,800,0);
+  if(a==="pass")commit("passed",el,-800,0);
+  if(a==="applied")commit("applied",el,0,-800);
+}
+
+/* ---------------- shared card format ---------------- */
+function jcard(o,note,dead){
+  return `<div class="jcard ${dead?"dead":""}">
+    <div class="jpic"><img src="${face(o.portrait_index)}" alt="">${E(o.company)}</div>
+    <div class="jbody">
+      <div class="jco ps">${o.company.toUpperCase()}</div>
+      <div class="jrole">${o.title}</div>
+      <div class="jmeta">${note}</div>
+    </div></div>`;
+}
+
+/* Records an application from inside a thread. Threads built from FEED.applications
+   are demo rows with no ledger id, so those are refused rather than silently
+   recording a decision against a key nothing else knows about. */
+function markApplied(key){
+  if(String(key).startsWith("app")||String(key).startsWith("ex")){
+    alert("This thread is not backed by a card in the deck yet.\n\n"
+        + "Mark it applied from the deck, or record it on your machine:\n"
+        + "  python monitor.py applied <id>");
+    return;
+  }
+  const cur=state.decisions[key];
+  state.decisions[key]={verdict:"applied", reason:null,
+                        dwell_ms:(cur&&cur.dwell_ms)||0, at:Date.now()};
+  state.thread=null;
+  renderAll();
+}
+
+/* ---------------- screens ---------------- */
+const STAGE_LABEL={applied:"Application sent", ack:"Auto-acknowledgement",
+  oa:"Online assessment", recruiter_screen:"Recruiter screen", technical:"Technical round",
+  interview:"Interview", onsite:"Onsite loop", offer:"Offer", saved:"Saved \u2014 not applied yet"};
+const MINE=new Set(["applied","follow_up","saved"]);
+
+/* A match IS a conversation. Saving opens the thread; applying is the first
+   message you send. Splitting these across two screens made one job live in two
+   places depending on how far along it was, which is where the friction was. */
+function threads(){
+  const out=[];
+  (FEED.applications||[]).forEach((a,i)=>
+    out.push(Object.assign({},a,{key:"app"+i,state:stateOf(a)})));
+
+  savedList().forEach(o=>{
+    const d=state.decisions[o.id];
+    const applied=d.verdict==="applied";
+    const isExfling=EXFLING_IDS.has(o.id) || (!applied && staleSave(d));
+    const when=d.at ? new Date(d.at).toLocaleDateString(undefined,{month:"short",day:"numeric"})
+                    : "earlier";
+    const ev=[{at:when, stage:"saved",
+               note:applied?"":"You have not applied yet."}];
+    if(applied) ev.push({at:when, stage:"applied",
+                         note:"Recorded" + (d.fromFeed?" on your machine.":" here.")});
+    out.push({company:o.company, title:o.title, portrait_index:o.portrait_index,
+      resume:"\u2014", channel:o.origin==="manual"?"coffee date":"portal",
+      portal:o.apply_url||o.url, req_id:null, events:ev, key:o.id,
+      state: applied ? "applied" : (isExfling ? "exfling" : "saved")});
+  });
+  return out;
+}
+
+/* A save with no application, older than the five-day window. */
+function staleSave(d){
+  return d.at && (Date.now() - d.at) > 5*24*3600*1000;
+}
+function stateOf(a){
+  const has=k=>a.events.some(e=>e.stage===k||e.kind===k);
+  if(has("offer")||has("interview")||has("onsite")||has("recruiter_screen")||has("oa"))return "talking";
+  if(has("applied"))return "applied";
+  return "saved";
+}
+const FILTERS=[["all","ALL"],["saved","SAVED"],["applied","APPLIED"],
+               ["talking","TALKING"],["exfling","EXFLINGS"]];
+const STATE_PILL={saved:["SAVED","wait"],applied:["APPLIED","wait"],
+                  talking:["TALKING","soon"],exfling:["EXFLING","warnpill"]};
+
+function renderMatches(){
+  if(state.thread!=null)return renderThread(state.thread);
+  const all=threads();
+  const shown=state.tab==="all"?all:all.filter(t=>t.state===state.tab);
+  const count=k=>k==="all"?all.length:all.filter(t=>t.state===k).length;
+
+  scrMatches.innerHTML=
+    (FEED.nudges.length?`<h2>NEEDS YOU</h2>`+FEED.nudges.slice(0,3).map(nn=>
+      `<div class="row"><b>${nn.title}</b>${E("this nudge")}
+        <div style="font-size:11px;font-weight:400;margin-top:6px">${nn.body}</div>
+        <div style="margin-top:9px"><button class="btn">${nn.action}</button>
+          <button class="btn ghost">SNOOZE</button></div></div>`).join("")+
+      `<h2 style="margin-top:20px">YOUR MATCHES</h2>`:`<h2>YOUR MATCHES</h2>`)+
+    `<div class="sub">Every match is a conversation. Applying is the first message you send.</div>
+     <div class="tabs">${FILTERS.map(f=>
+       `<button data-tab="${f[0]}" aria-pressed="${state.tab===f[0]}">${f[1]} ${count(f[0])}</button>`).join("")}</div>`+
+    (shown.length?shown.map(t=>{
+      const last=t.events[t.events.length-1];
+      const next=t.events.find(e=>e.future);
+      const pill=STATE_PILL[t.state];
+      return `<button class="thread" data-thread="${t.key}">
+        <img src="${face(t.portrait_index)}" alt="">
+        <span class="tmid">
+          <span class="tco">${t.company.toUpperCase()}</span>
+          <span class="trole">${t.title}</span>
+          <span class="tlast">${STAGE_LABEL[last.kind||last.stage]||last.stage}</span>
+        </span>
+        <span class="tright">${next?next.at:last.at}<span class="pill ${pill[1]}">${pill[0]}</span></span>
+      </button>`;}).join("")
+      :`<div class="empty"><b>NOTHING HERE</b>Swipe right on something.</div>`)+
+    `<div style="margin-top:12px"><button class="btn ghost">+ LOG AN APPLICATION</button></div>`;
+}
+
+function renderThread(key){
+  const t=threads().find(x=>x.key===key);
+  if(!t){state.thread=null;return renderMatches();}
+  const canApply=t.state==="saved"||t.state==="exfling";
+  const host=t.portal?"Straight back into the application — no hunting through email."
+                     :"No portal saved — add one so you can jump straight back in.";
+  scrMatches.innerHTML=`<button class="back" data-thread="">\u2190 ALL MATCHES</button>
+    <div class="thdr">${E(t.company)}
+      <div class="tco ps" style="font-size:9px">${t.company.toUpperCase()}</div>
+      <div class="trole" style="margin-top:7px">${t.title}</div>
+      <div class="sub" style="margin:7px 0 0">resume ${t.resume} \u00b7 ${t.channel}${
+        t.req_id?" \u00b7 req "+t.req_id:""}</div>
+      <div class="portalrow">
+        <a class="portal" href="${t.portal||'#'}" target="_blank" rel="noopener">${
+          t.portal?"OPEN ON "+boardName(t.portal)+" ↗":"NO PORTAL SAVED"}</a>
+        ${E("portal link")}
+      </div>
+      <div class="sub" style="margin:8px 0 0;font-size:10px">${host}</div>
+    </div>`+
+    t.events.map(e=>{
+      const mine=MINE.has(e.stage);
+      const label=STAGE_LABEL[e.kind||e.stage]||e.stage;
+      return `<div class="msg ${e.future?"future":(mine?"me":"them")}">
+        <span class="when">${e.at}</span>
+        <span class="bub"><b>${label}${e.future?" \u00b7 upcoming":""}</b>${e.note||""}</span>
+      </div>`;}).join("")+
+    `<div style="margin-top:12px">
+      ${canApply?`<button class="btn" onclick="markApplied('${t.key}')">\u2708 MARK APPLIED</button>`
+                :`<button class="btn" disabled style="opacity:.55">\u2708 ALREADY APPLIED</button>`}
+      <button class="btn ghost">DRAFT FOLLOW-UP</button></div>`;
+}
+
+function renderColl(){
+  const r=FEED.rejections, goal=100, by=k=>r.filter(x=>x.rarity===k).length;
+  scrColl.innerHTML=`<h2>THE EX COLLECTION</h2>
+    <div class="big ps">${r.length} / ${goal}</div>
+    <div class="bar"><i style="width:${r.length/goal*100}%"></i></div>
+    <div class="stats">
+      <div class="stat"><b>${r.reduce((s,x)=>s+x.depth,0)}</b>DEPTH</div>
+      <div class="stat"><b>4.2</b>PER WEEK</div>
+      <div class="stat"><b>12</b>WEEKS TO 100</div>
+      <div class="stat"><b>${by("legendary")}</b>LEGENDARY</div>
+    </div>
+    <div class="sub">common ${by("common")} · uncommon ${by("uncommon")} ·
+      rare ${by("rare")} · legendary ${by("legendary")} ⭐<br>
+      Silence counts automatically at 21 days. Withdrawing never counts.</div>
+    <div class="grid">`+r.map(x=>`
+      <div class="jcard framed">
+        <img class="fr" src="${S("frames/"+x.rarity)}" alt="">
+        <div class="inset"><img src="${face(x.portrait_index)}" alt="">
+          <div class="jco ps">${x.company.toUpperCase()}</div>
+          <div class="jrole">${x.stage}</div></div>
+      </div>`).join("")+`</div>`;
+}
+
+/* ---------------- profile hub ---------------- */
+const HUB=[
+  ["skills","SKILLS","icons/hot","paste once, confirm what it found"],
+  ["prefs","PREFERENCES","icons/fresh","categories, keywords, weights"],
+  ["resumes","RESUMES","icons/applied","variant labels and performance"],
+  ["coffee","ADD COFFEE DATE","icons/coffee","someone you met in person"],
+  ["type","YOUR TYPE","icons/wildcard","what your swipes taught it"],
+  ["export","EXPORT","icons/blind_date","copy your swipes out as JSONL"],
+  ["import","IMPORT","icons/applied","paste swipes or a feed back in"],
+];
+const SOURCES=[["networking","NETWORKING EVENT"],["linkedin","LINKEDIN"],
+               ["fof","FRIEND OF FRIEND"],["other","OTHER"]];
+
+const VIEWS={
+ coffee:()=>`<h2>ADD A COFFEE DATE</h2>
+   <div class="sub">Anything you found in the real world. These never expire and never ghost.</div>
+   <label>COMPANY</label><input placeholder="Boston Dynamics">
+   <label>ROLE</label><input placeholder="Mechanical Design Intern">
+   <label>LINK TO APPLICATION PORTAL</label><input placeholder="https://...">
+   <label>WHERE DID YOU FIND IT?</label>
+   <div class="pickrow">${SOURCES.map(([k,l])=>
+     `<button class="pick" data-src="${k}" aria-pressed="${state.coffeeSource===k}">${l}</button>`).join("")}</div>
+   ${state.coffeeSource==="networking" ? `<div class="followup">
+       <b>Set a follow-up.</b> Networking contacts go cold in about a week.
+       <label>FOLLOW UP ON</label><input type="date">
+       <label>WHAT YOU OWE THEM</label><input placeholder="send resume + 2-line blurb"></div>`
+    : state.coffeeSource==="fof" ? `<div class="followup">
+       <b>Who connected you?</b> They become a contact, not a footnote.
+       <label>THEIR NAME</label><input placeholder="Jordan — FSAE alum, 2023">
+       <label>FOLLOW UP ON</label><input type="date"></div>`
+    : ""}
+   <div style="margin-top:14px"><button class="btn">SAVE COFFEE DATE</button>
+     <button class="btn ghost" data-hub="">CANCEL</button></div>`,
+
+ skills:()=>`<h2>SKILLS</h2>
+   <div class="sub">Paste your skills section. Nothing saves until you confirm.</div>
+   <textarea placeholder="Python, C, SolidWorks, Altium, STM32, ROS2, CAN bus..."></textarea>
+   <label>RECOGNIZED — TAP ANY TO EDIT</label>
+   <div>${["Python·strong","STM32·working","Altium·learning","SolidWorks·working","CAN bus·working"]
+     .map(x=>{const p=x.split("·");return `<span class="skill">${p[0]} <em>${p[1]}</em> &#9998;</span>`}).join("")}</div>
+   <div class="followup"><b>2 unrecognized</b> — Fusion 360, Simulink.
+     Add as new, alias an existing skill, or ignore.</div>
+   <div style="margin-top:14px"><button class="btn">CONFIRM AND SAVE</button></div>`,
+
+ prefs:()=>`<h2>PREFERENCES</h2>
+   <div class="row"><b>DECK FILTER</b>${E("deck filter")}
+     <div class="sub" style="margin:7px 0 0">jobs · hardware · research · programs</div></div>
+   <div class="row"><b>LOCATIONS</b>${E("locations")}
+     <div style="margin-top:8px">
+       <span class="skill">United States <em>✕</em></span>
+       <span class="skill">Boston <em>✕</em></span>
+       <span class="skill">Remote <em>✕</em></span>
+       <span class="skill" style="border-style:dashed;color:var(--muted)">+ ADD</span></div>
+     <div class="followup">Add as many as you like — a listing passes if it matches any one.
+       Leave it empty and it falls back to <b>United States</b>. Boston also covers Cambridge,
+       Somerville, Waltham, Lexington, Wilmington and Andover, so Formlabs and Boston Dynamics
+       do not slip past a literal city match.</div></div>
+   <div class="row"><b>KEYWORDS</b>${E("keywords")}
+     <div class="sub" style="margin:7px 0 0">mechatronics · robotics · embedded · firmware · PCB</div></div>
+   <div class="row"><b>EXCLUSIONS</b>${E("exclusions")}
+     <div class="sub" style="margin:7px 0 0">senior · staff · principal · manager</div>
+     <div class="followup">Adding one shows exactly which cards it would drop, before you save.</div></div>
+   <div class="row"><b>WEIGHTS</b>${E("weights")}
+     <div class="sub" style="margin:7px 0 0">recency 30 · match 40 · type 20 · signals 10</div></div>`,
+
+ resumes:()=>`<h2>RESUME VARIANTS</h2>
+   <div class="sub">Labels only — no upload, no parsing. Each application records which one you sent.</div>
+   <div class="row"><b>hw-v3</b>${E("hw-v3")}
+     <div class="sub" style="margin:7px 0 0">11 applications · 3 callbacks</div></div>
+   <div class="row"><b>swe-v2</b>${E("swe-v2")}
+     <div class="sub" style="margin:7px 0 0">9 applications · 1 callback</div></div>
+   <div class="followup">Not enough data to call a winner yet.
+     About 14 more applications at your current rate.</div>
+   <div style="margin-top:14px"><button class="btn">+ ADD VARIANT</button></div>`,
+
+ type:()=>`<h2>YOUR TYPE</h2>
+   <div class="sub">14 saves in. Still forming, and not affecting your ranking yet.</div>
+   <div class="row"><b>WHAT IT NOTICED</b>
+     <div class="sub" style="margin:7px 0 0">18 of your 22 saves have robotics, mechatronics or
+       controls in the title.<br>Median save: 1.2 days old. Median pass: 3.8 days.</div></div>
+   <div class="followup">When it activates you will see every term it learned, and you can drag any
+     of them up or down. The model is a list of weights, so it is editable by hand.</div>`,
+
+ import:()=>`<h2>IMPORT</h2>
+   <div class="sub">Paste decisions from another device, or a feed exported from your
+     machine. Merging never deletes anything.</div>
+   <label>PASTE JSONL OR JSON HERE</label>
+   <textarea id="importbox" style="min-height:130px;font-size:10px"
+     placeholder='{"id":"7131781d...","verdict":"saved"}'></textarea>
+   <div style="margin-top:12px">
+     <button class="btn" onclick="doImport()">MERGE</button>
+     <button class="btn ghost" data-hub="">CANCEL</button></div>
+   <div id="importresult" class="followup" style="display:none"></div>
+   <div class="followup"><b>What merges.</b> One JSON object per line, or a whole
+     feed.json. A stronger verdict wins over a weaker one, so importing twice is
+     safe and importing an older copy cannot undo an application.</div>`,
+
+ export:()=>`<h2>EXPORT</h2>
+   <div class="sub">Your swipes as JSONL, ready to merge into the store on your machine.</div>
+   <div class="row"><b>THIS SESSION</b>
+     <div class="sub" style="margin:7px 0 0">${verdictSplit()}</div>
+     <textarea readonly style="margin-top:9px;min-height:120px;font-size:10px"
+       onclick="this.select()">${exportJSONL() || "Nothing swiped yet."}</textarea>
+     <div class="followup">This page cannot save a file \u2014 the artifact sandbox blocks
+       downloads a page starts itself. Tap the box to select all and copy, then on your
+       machine run:<br><br>
+       <b>python monitor.py paste</b><br><br>
+       and paste when prompted. That writes to the right file and compacts it for you.
+       <br><br>Doing it by hand? The target is <b>decisions.jsonl</b> \u2014 note the
+       <b>L</b>. Pasting into <b>decisions.json</b> is a different format; the store now
+       recovers from that, but the two names are one letter apart for a reason you do
+       not want to discover twice.</div>
+   </div>`,
+};
+
+function renderSheet(view){
+  const close=`<button class="close" onclick="document.getElementById('sheet').classList.remove('on')">CLOSE</button>`;
+  sheet.innerHTML = view
+    ? close+`<button class="back" data-hub="">← BACK</button>`+VIEWS[view]()
+    : close+`<div class="who"><img src="${S("chibi/idle")}" alt="">
+        <div><b>YOUR PROFILE</b><span>skills, preferences, and everything that is not the deck</span></div></div>
+      <div class="hub">${HUB.map(([k,l,ic,sub])=>
+        `<button data-hub="${k}"><img src="${S(ic)}" alt="">${l}<em>${sub}</em></button>`).join("")}</div>`;
+  sheet.classList.add("on");
+}
+
+/* Show the verdict split before export, so a missing "applied" is obvious here
+   rather than discovered a week later when the follow-up never fires. */
+function verdictSplit(){
+  const c={applied:0, saved:0, passed:0};
+  Object.values(state.decisions).forEach(d=>{ if(c[d.verdict]!==undefined) c[d.verdict]++; });
+  const total=c.applied+c.saved+c.passed;
+  if(!total) return "Nothing swiped yet.";
+  return `${total} decisions \u2014 <b style="color:var(--accent)">${c.applied} applied</b>, `
+       + `${c.saved} saved, ${c.passed} passed`;
+}
+
+/* Merge pasted records. Verdict precedence, not arrival order: importing an
+   older backup must never downgrade an `applied` back to `saved`. */
+const RANK={applied:3, saved:2, passed:1};
+function doImport(){
+  const box=document.getElementById("importbox");
+  const out=document.getElementById("importresult");
+  const raw=(box.value||"").trim();
+  let records=[];
+  try{
+    if(raw.startsWith("{") && raw.includes("\"deck\"")){
+      const feed=JSON.parse(raw);
+      records=(feed.matches||[]).map(c=>({id:c.id, verdict:c.verdict||"saved",
+                                          decided_at:c.decided_at}));
+    } else if(raw.startsWith("[")){
+      records=JSON.parse(raw);
+    } else {
+      records=raw.split("\n").map(l=>l.trim()).filter(Boolean).map(l=>JSON.parse(l));
+    }
+  }catch(err){
+    out.style.display="block";
+    out.innerHTML=`<b>Could not read that.</b> ${err.message}`;
+    return;
+  }
+  const before=pool().length;
+  let added=0, upgraded=0, skipped=0, restored=0;
+  for(const r of records){
+    if(!r || !r.id){ skipped++; continue; }
+    if(r.undone || r.verdict===null){
+      if(state.decisions[r.id]){ delete state.decisions[r.id]; restored++; }
+      continue;
+    }
+    const cur=state.decisions[r.id];
+    if(!cur){ state.decisions[r.id]={verdict:r.verdict, reason:r.reason||null,
+              dwell_ms:r.dwell_ms||0, at:Date.parse(r.decided_at)||Date.now()}; added++; }
+    else if((RANK[r.verdict]||0) > (RANK[cur.verdict]||0)){
+      state.decisions[r.id].verdict=r.verdict; upgraded++;
+    } else skipped++;
+  }
+
+  // A merged decision has to leave the deck, and an undone one has to come back.
+  // renderAll rebuilds the stage, the nav counts and the match list together;
+  // updating state without it left cards you had already decided still swipeable.
+  const after=pool().length;
+  const gone=Math.max(0, before-after), back=Math.max(0, after-before);
+  renderAll();
+
+  const bits=[];
+  if(added) bits.push(`${added} added`);
+  if(upgraded) bits.push(`${upgraded} upgraded`);
+  if(restored) bits.push(`${restored} undone`);
+  if(skipped) bits.push(`${skipped} already current`);
+  const moved = gone ? `<br>${gone} card${gone===1?"":"s"} left the deck.`
+              : back ? `<br>${back} card${back===1?"":"s"} came back to the deck.`
+              : "";
+  out.style.display="block";
+  out.innerHTML=`<b>Merged.</b> ${bits.join(", ") || "nothing new"}.${moved}
+    <div style="margin-top:10px">
+      <button class="btn" onclick="document.getElementById('sheet').classList.remove('on')">
+        BACK TO THE DECK</button></div>`;
+  box.value="";
+}
+
+/* Emit the same record shape store.append_decision writes, so a paste into
+   decisions.jsonl needs no translation. */
+function exportJSONL(){
+  return Object.entries(state.decisions).map(([id, d]) => JSON.stringify({
+    id, verdict: d.verdict, reason: d.reason || null,
+    dwell_ms: d.dwell_ms, decided_at: new Date(d.at).toISOString(), source: "ui",
+  })).join("\n");
+}
+
+/* ---------------- chrome ---------------- */
+function renderNav(){
+  const items=[["deck","DECK","ic-nav-deck",pool().length],
+               ["matches","MATCHES","ic-nav-match",FEED.nudges.length],
+               ["coll","COLLECTION","ic-nav-coll",FEED.rejections.length]];
+  nav.innerHTML=items.map(([k,l,ic,n])=>`<button data-scr="${k}" aria-current="${state.screen===k}">
+    <img src="${S(ic)}" alt=""><span>${l}${n?` <i class="badge">${n}</i>`:""}</span></button>`).join("");
+}
+function setAvatar(e){avatarImg.src=S("portrait/"+e);}
+function renderNudge(){
+  if(!FEED.nudges.length){nudge.hidden=true; avatarDot.hidden=true; return;}
+  const n=FEED.nudges[0]; nudge.hidden=false; avatarDot.hidden=false;
+  nudge.innerHTML=`<b>${n.title}</b><span style="font-weight:400">${n.body}</span>
+    <button onclick="this.parentElement.hidden=true">DISMISS ✕</button>`;
+}
+function renderAll(){
+  renderNav(); renderNudge();
+  document.querySelectorAll(".screen").forEach(s=>s.classList.remove("on"));
+  ({deck:scrDeck,matches:scrMatches,coll:scrColl})[state.screen].classList.add("on");
+  if(state.screen==="deck")renderDeck();
+  if(state.screen==="matches")renderMatches();
+  if(state.screen==="coll")renderColl();
+}
+function resetAll(){state.decisions={}; state.undoStack=[]; renderAll();}
+
+const nav=document.getElementById("nav"), stage=document.getElementById("stage"),
+      nudge=document.getElementById("nudge"), sheet=document.getElementById("sheet"),
+      avatarImg=document.getElementById("avatarImg"), avatarDot=document.getElementById("avatarDot"),
+      scrDeck=document.getElementById("scr-deck"), scrMatches=document.getElementById("scr-matches"),
+      scrColl=document.getElementById("scr-coll");
+
+nav.addEventListener("click",e=>{const b=e.target.closest("button");
+  if(b){state.screen=b.dataset.scr; state.thread=null; renderAll();}});
+document.querySelector(".rail").addEventListener("click",e=>{
+  const b=e.target.closest("button"); if(b)act(b.dataset.act);});
+document.getElementById("avatarBtn").addEventListener("click",()=>renderSheet());
+scrMatches.addEventListener("click",e=>{
+  const th=e.target.closest("[data-thread]");
+  if(th){state.thread = th.dataset.thread==="" ? null : th.dataset.thread; renderMatches(); return;}
+  const b=e.target.closest("[data-tab]");
+  if(b){state.tab=b.dataset.tab; state.thread=null; renderMatches();}});
+sheet.addEventListener("click",e=>{
+  const src=e.target.closest("[data-src]");
+  if(src){state.coffeeSource = state.coffeeSource===src.dataset.src ? null : src.dataset.src;
+          renderSheet("coffee"); return;}
+  const h=e.target.closest("[data-hub]"); if(h)renderSheet(h.dataset.hub||null);
+});
+addEventListener("keydown",e=>{
+  if(state.screen!=="deck"||sheet.classList.contains("on"))return;
+  if(e.key==="ArrowRight")act("save");
+  if(e.key==="ArrowLeft")act("pass");
+  if(e.key==="ArrowUp")act("applied");
+  if(e.key==="z")act("undo");
+});
+["match","pass","applied","undo"].forEach(k=>document.getElementById("ic-"+k).src=S("actions/"+k));
+setAvatar(FEED.nudges.length?"nagging":"neutral");
+renderAll();
+</script>

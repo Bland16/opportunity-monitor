@@ -1,0 +1,9 @@
+# src  out_rel  w  h
+assets/raw/portrait\cell_000.png portrait/neutral.png 64 64
+assets/raw/portrait\cell_001.png portrait/happy.png 64 64
+assets/raw/portrait\cell_002.png portrait/gentle.png 64 64
+assets/raw/portrait\cell_003.png portrait/nagging.png 64 64
+assets/raw/chibi\cell_000.png chibi/idle.png 48 64
+assets/raw/chibi\cell_001.png chibi/celebrate.png 48 64
+assets/raw/chibi\cell_002.png chibi/gentle.png 48 64
+assets/raw/chibi\cell_003.png chibi/nagging.png 48 64
