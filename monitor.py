@@ -321,6 +321,84 @@ def cmd_locations(args: argparse.Namespace) -> int:
     return 0
 
 
+def _held_back() -> int:
+    """How many listings the last build's gates kept out of the deck."""
+    stats = (store.read_json(store.HOME / "feed.json", {}) or {}).get("stats") or {}
+    return int(stats.get("held_back") or 0)
+
+
+def cmd_terms(args: argparse.Namespace) -> int:
+    """Show or set which terms the deck is hunting."""
+    import profile as profile_mod
+
+    config = store.read_json(store.HOME / "config.json", {})
+    profile = config.get("profile", {})
+
+    if not args.term and not args.unknown and not args.any:
+        active = profile.get("terms") or []
+        print(f"Hunting: {', '.join(active) if active else 'every term'}")
+        if active:
+            policy = profile.get("terms_unknown", "keep")
+            print("  A listing offering several terms counts if any of them match.")
+            print("  Listings that name no term at all: "
+                  + ("shown, since most listings never name one."
+                     if policy == "keep" else "held back."))
+        held = _held_back()
+        if held:
+            print(f"  {held} listings held back from the deck, still in the ledger.")
+        print('\n  python monitor.py terms "Summer 2027"')
+        print("  python monitor.py terms --unknown exclude    # only ones that say so")
+        print("  python monitor.py terms --unknown keep       # back to the default")
+        print("  python monitor.py terms --any                # turn the gate off")
+        return 0
+
+    if args.any:
+        profile_mod.set_terms([], "keep")
+        print("Showing every term again.")
+    else:
+        # A --unknown with no terms is a policy change, not a reset: keep whatever
+        # is already being hunted rather than silently clearing the gate.
+        wanted = list(args.term) or (profile.get("terms") or [])
+        if not wanted:
+            print("Nothing is being hunted yet. Name a term first:")
+            print('  python monitor.py terms "Summer 2027"')
+            return 1
+        result = profile_mod.set_terms(wanted, args.unknown)
+        print(f"Hunting: {', '.join(result['terms'])}")
+        print("  Listings that name no term are "
+              + ("held back." if result["terms_unknown"] == "exclude" else "still shown."))
+
+    print("  Run `python monitor.py app` to rebuild the deck.")
+    return 0
+
+
+def cmd_kinds(args: argparse.Namespace) -> int:
+    """Show or set which kinds of listing the deck shows."""
+    import normalize
+    import profile as profile_mod
+
+    config = store.read_json(store.HOME / "config.json", {})
+
+    if not args.kind and not args.any:
+        active = config.get("profile", {}).get("kinds") or []
+        print(f"Showing: {', '.join(active) if active else 'every kind'}")
+        if active:
+            print("  Matched on the title only, so a role that does not announce")
+            print("  itself in its title is not counted.")
+            held = _held_back()
+            if held:
+                print(f"  {held} listings held back from the deck, still in the ledger.")
+        print(f"\n  Available: {', '.join(normalize.KINDS)}")
+        print("  python monitor.py kinds internship program")
+        print("  python monitor.py kinds --any                # turn the gate off")
+        return 0
+
+    kinds = profile_mod.set_kinds([] if args.any else args.kind)
+    print(f"Showing: {', '.join(kinds) if kinds else 'every kind'}")
+    print("  Run `python monitor.py app` to rebuild the deck.")
+    return 0
+
+
 def cmd_salary(args: argparse.Namespace) -> int:
     """Read a stated pay range out of a description, or estimate one.
 
@@ -411,6 +489,16 @@ def main(argv: list[str] | None = None) -> int:
     lo = sub.add_parser("locations", help="show or switch the location preset")
     lo.add_argument("preset", nargs="?")
 
+    tm = sub.add_parser("terms", help="show or set which terms the deck is hunting")
+    tm.add_argument("term", nargs="*", help='e.g. "Summer 2027"')
+    tm.add_argument("--unknown", choices=["keep", "exclude"],
+                    help="what to do with listings that name no term at all")
+    tm.add_argument("--any", action="store_true", help="hunt every term again")
+
+    kd = sub.add_parser("kinds", help="show or set which kinds of listing the deck shows")
+    kd.add_argument("kind", nargs="*", help="internship and/or program")
+    kd.add_argument("--any", action="store_true", help="show every kind again")
+
     cl = sub.add_parser("check-links", help="test whether saved postings still resolve")
     cl.add_argument("--all", action="store_true", help="also check undecided listings")
 
@@ -435,6 +523,7 @@ def main(argv: list[str] | None = None) -> int:
         "undo": cmd_undo, "app": cmd_app, "publish": cmd_publish,
         "paste": cmd_paste, "check-links": cmd_check_links,
         "profile": cmd_profile, "locations": cmd_locations,
+        "terms": cmd_terms, "kinds": cmd_kinds,
         "salary": cmd_salary,
         "export": lambda a: (print(f"Exported to {backup.export_bundle(a.out)}"), 0)[1],
         "import": lambda a: (print(backup.import_bundle(a.path, a.replace)), 0)[1],

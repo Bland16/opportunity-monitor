@@ -158,6 +158,8 @@ class Labelled:
     penalties: dict[str, float] = field(default_factory=dict)
     blockers: list[str] = field(default_factory=list)
     values_flag: list[str] = field(default_factory=list)
+    terms: list[str] = field(default_factory=list)
+    term_source: str | None = None
     dropped_reason: str | None = None
 
     @property
@@ -174,6 +176,7 @@ def label(
     profile: dict[str, Any] | None = None,
     precedence: Sequence[str] = (),
     company: str = "",
+    posted_at: object = None,
 ) -> Labelled:
     """Assign a listing to every category whose filters it satisfies.
 
@@ -185,6 +188,9 @@ def label(
         profile: ``{"levels", "locations", "remote_ok"}``.
         precedence: Explicit ordering used to pick ``primary``. Dict order must
             never decide this -- it silently chose the TTL and half-life.
+        company: Company name, for the values filter.
+        posted_at: When the listing went up. Only reads the term more accurately;
+            see :func:`normalize.parse_terms`.
 
     Returns:
         A :class:`Labelled`.
@@ -220,6 +226,15 @@ def label(
             # Positive evidence of mismatch. "Senior Robotics Engineer" is not a
             # judgement call.
             out.dropped_reason = f"level {level!r} is not in {wanted}"
+
+    # --- term: read, never enforced ------------------------------------------
+    # Deliberately not a drop, unlike level and location. Which cycle you are
+    # hunting changes every August, and a term filter here would decide what is
+    # allowed into the *ledger* -- so last August's setting would still be
+    # deleting this August's listings. The season a listing names is recorded as a
+    # fact and the deck decides what to do with it, on a structure that is rebuilt
+    # from scratch every time. See ``feed.build``.
+    out.terms, out.term_source = normalize.parse_terms(title, description, posted_at)
 
     # --- location: three-valued ---------------------------------------------
     parsed = normalize.parse_location(location)
@@ -476,6 +491,19 @@ if __name__ == "__main__":
               CATS, PROFILE, ORDER)
     check("unknown level is a penalty, never a drop",
           r.keep and r.penalties.get("level_unknown") == 0.5)
+
+    HUNTING = {**PROFILE, "terms": ["summer-2027"]}
+    r = label("Robotics Intern", "Term: Summer 2027.", "Austin, TX", CATS, HUNTING, ORDER)
+    check("the term is recorded with where it was read from",
+          r.keep and r.terms == ["summer-2027"] and r.term_source == "field")
+
+    r = label("Robotics Intern", "Term: Fall 2026.", "Austin, TX", CATS, HUNTING, ORDER)
+    check("the wrong cycle still enters the ledger",
+          r.keep and r.terms == ["fall-2026"])
+
+    r = label("Robotics Intern", "No season stated.", "Austin, TX", CATS, HUNTING, ORDER)
+    check("an unstated term is neither a drop nor a penalty",
+          r.keep and not r.terms and not r.penalties.get("term_unknown"))
 
     r = label("Robotics Engineer Intern", "", "London, UK", CATS, PROFILE, ORDER)
     check("a stated non-US location drops", r.dropped_reason is not None)

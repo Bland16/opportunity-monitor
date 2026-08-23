@@ -377,6 +377,7 @@ def refresh(
             verdict = filters.label(
                 card["title"], card["description"], card["location"],
                 categories, profile, precedence, card.get("company", ""),
+                card.get("posted_at"),
             )
             if not verdict.categories:
                 report.dropped_by_filter += 1
@@ -388,6 +389,12 @@ def refresh(
             card["primary_category"] = verdict.primary
             card["penalties"] = verdict.penalties
             card["blockers"] = verdict.blockers
+            # Stored as a fact, not as a verdict. Which terms you are hunting is a
+            # config value that changes every August; what the listing said it was
+            # for does not, and re-reading it from a description we may no longer
+            # have is not a migration worth owing ourselves.
+            card["terms"] = verdict.terms
+            card["term_source"] = verdict.term_source
             kept.append(card)
 
         merged = dedupe(kept)

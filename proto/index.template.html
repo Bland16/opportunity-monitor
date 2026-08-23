@@ -87,6 +87,7 @@ main{flex:1 1 auto; position:relative; overflow:hidden}
 .meta img{width:18px;height:18px; vertical-align:-4px}
 .meta span{white-space:nowrap}
 .meta .sep{color:var(--muted)}
+.meta .term{color:var(--ok)}
 .fuse{display:inline-flex; gap:2px}
 .fuse i{width:8px;height:14px; border:2px solid var(--line); background:var(--panel)}
 .fuse i.on{background:var(--warn)}
@@ -385,6 +386,39 @@ const E = what => `<button class="edit" title="Edit ${what}" onclick="event.stop
   `alert('Edit ${what.replace(/'/g,'')} \\u2014 every record in the app is editable.')">&#9998;</button>`;
 
 /* ---------------- deck card ---------------- */
+// The cycle a listing is for. Two Software Engineer Intern cards from the same
+// company read identically and start a year apart, so the term goes on the card
+// even when the gate is on -- especially then, because a gated deck is exactly
+// where you stop checking.
+function termLabel(terms){
+  if(!terms||!terms.length) return "";
+  const say=t=>t.replace(/^(\w)/,c=>c.toUpperCase()).replace("-"," ");
+  const shown=terms.slice(0,2).map(say).join(", ")+(terms.length>2?" +"+(terms.length-2):"");
+  return `<span class="sep">·</span><span class="term">${shown}</span>`;
+}
+
+// An empty deck because you are hunting one cycle looks exactly like an empty
+// deck because the scrapers found nothing, and the second one sends you looking
+// for a bug. Say which it is, and say how to undo it.
+function gateNote(){
+  const st=FEED.stats||{}, terms=st.terms||[], kinds=st.kinds||[];
+  if(!terms.length && !kinds.length) return "";
+  const say=t=>t.replace(/^(\w)/,c=>c.toUpperCase()).replace("-"," ");
+  const clauses=[];
+  if(kinds.length) clauses.push(kinds.join(" or ")+" listings");
+  if(terms.length) clauses.push("the "+terms.map(say).join(" or ")+" cycle");
+  const undo=[kinds.length?"kinds":null, terms.length?"terms":null].filter(Boolean)
+    .map(c=>`<b>python monitor.py ${c} --any</b>`).join(" and ");
+  return `<div class="followup" style="text-align:left;margin-top:14px">
+    <b>You are only being shown ${clauses.join(", for ")}</b><br>
+    ${st.held_back||0} other listings are held out of the deck. They are still in
+    the ledger — run ${undo} to see them again.
+    ${terms.length&&st.terms_unknown==="exclude"
+      ? `<br><br>Listings that name no term at all are being held back too.
+         <b>python monitor.py terms --unknown keep</b> brings those in.` : ""}
+  </div>`;
+}
+
 function cardHTML(o){
   const badges=[];
   if(o.origin==="manual") badges.push(["icons/coffee","COFFEE"+(o.warmth?" · "+o.warmth.toUpperCase():"")]);
@@ -416,6 +450,7 @@ function cardHTML(o){
       <span><img src="${S("icons/"+o.statusIcon)}" alt="">${ageLabel(o.age_days)}</span>
       <span class="sep">·</span><span>${o.interest_pct}% MATCH</span>
       ${o.fit_pct!=null?`<span class="sep">·</span><span>${o.fit_pct}% FIT</span>`:""}${fuse}
+      ${termLabel(o.terms)}
     </div>
   </div>
   <div class="cardbody">
@@ -453,6 +488,7 @@ function renderDeck(){
         in the pool \u2014 they load on the next refresh.`
             :`<br><br>No undecided listings left in the pool.`}
       <br><br>Last refresh ${when||"unknown"}.
+      ${gateNote()}
       <div class="followup" style="text-align:left;margin-top:14px">
         <b>To pull new postings</b><br>
         Run <b>python monitor.py refresh</b> on your machine, then

@@ -21,9 +21,10 @@ import json
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Final, Iterable
 
 import filter as filters
+import normalize
 import rank as ranker
 import store
 
@@ -105,6 +106,7 @@ def _public_card(card: dict, ranked: ranker.Ranked, lane: str | None = None) -> 
                        "stale": "cooling", "undated": "cooling",
                        "ghosted": "ghosted", "expired": "exfling"}[ranked.status],
         "tier": ranked.tier,
+        "terms": _terms_of(card),
         "interest_pct": ranked.interest_pct,
         "fit_pct": card.get("fit_pct"),
         "requirements": card.get("requirements") or [],
@@ -118,6 +120,59 @@ def _public_card(card: dict, ranked: ranker.Ranked, lane: str | None = None) -> 
         "link_note": card.get("link_note"),
     }
     return out
+
+
+#: What the deck does with a listing that names no term at all. ``"keep"`` is the
+#: default and shows it: three listings in four name no season, plenty of real
+#: internships leave it to the JD body, and silence is not evidence of the wrong
+#: cycle. ``"exclude"`` narrows the deck to listings that positively say so.
+UNKNOWN_POLICIES: Final[tuple[str, ...]] = ("keep", "exclude")
+
+
+def _terms_of(card: dict) -> list[str]:
+    """The terms a card is for, read off it or derived from its text.
+
+    Entries written before terms existed carry no field, and treating those as
+    unknown would have made the gate a coin flip on the age of the row rather than
+    on what the listing says. Derived terms are cached back onto the card so the UI
+    shows the same evidence the gate used; the ledger is not rewritten for it,
+    since the next refresh records the field for real.
+    """
+    terms = card.get("terms")
+    if terms is None:
+        terms, _ = normalize.parse_terms(
+            card.get("title") or "", card.get("description") or "",
+            card.get("posted_at"))
+        card["terms"] = terms
+    return terms
+
+
+def _gate_reason(card: dict, profile: dict) -> str | None:
+    """Why this card is held out of the deck, or None when it belongs there.
+
+    Both gates are off unless configured, and either can be turned off on its own.
+    Neither removes anything: the ledger keeps every listing the scrapers found,
+    and clearing the setting brings the cards straight back on the next rebuild.
+    """
+    wanted_kinds = [str(k).lower() for k in (profile.get("kinds") or []) if k]
+    if wanted_kinds:
+        kinds = normalize.detect_kinds(card.get("title") or "")
+        if not any(k in wanted_kinds for k in kinds):
+            # Title-only, so this is silence rather than contradiction -- but a
+            # title is how a listing announces what it is, and an internship that
+            # does not say so in the title is rare enough to be worth the miss.
+            return f"title names no {' or '.join(wanted_kinds)}"
+
+    wanted_terms = profile.get("terms") or []
+    if wanted_terms:
+        verdict = normalize.term_matches(_terms_of(card), wanted_terms)
+        if verdict.drop:
+            return verdict.reason
+        if verdict.unknown:
+            policy = str(profile.get("terms_unknown", "keep")).lower()
+            if policy == "exclude":
+                return "names no term"
+    return None
 
 
 def build(config: dict, now: datetime | None = None, deck_size: int = 40) -> dict:
@@ -151,7 +206,24 @@ def build(config: dict, now: datetime | None = None, deck_size: int = 40) -> dic
         result = ranker.rank(entry, now, weights, saves, type_active, total_runs)
         scored.append((key, entry, result))
 
-    undecided = [(k, e, r) for k, e, r in scored if k not in decisions]
+    # --- the deck gates ------------------------------------------------------
+    # This is the whole enforcement point. The scrapers fetch everything and the
+    # ledger keeps everything; what you are hunting this season decides only what
+    # the deck draws from. That ordering matters twice over: ghosting compares
+    # source presence between runs and needs the unfiltered set, and a preference
+    # that changes every August must never be able to delete a listing.
+    #
+    # Only the deck is gated. Matches and exflings are your own decisions, and a
+    # saved card must not disappear because you moved the target cycle in August.
+    held: list[tuple[str, Any, ranker.Ranked]] = []
+    on_target: list[tuple[str, Any, ranker.Ranked]] = []
+    for key, entry, result in scored:
+        if key in decisions:
+            continue
+        reason = _gate_reason(entry.opportunity or {}, profile)
+        (held if reason is not None else on_target).append((key, entry, result))
+
+    undecided = on_target
     deck_ids = ranker.compose_deck(
         [(k, e, r) for k, e, r in undecided if not r.archived], deck_size, type_active
     )
@@ -198,6 +270,12 @@ def build(config: dict, now: datetime | None = None, deck_size: int = 40) -> dic
             "matches": len(matches),
             "exflings": len(exflings),
             "archived": len(archive),
+            # A gated deck and an empty pipeline look identical from the deck, so
+            # what the gates held back is reported next to what they let through.
+            "held_back": len(held),
+            "terms": list(profile.get("terms") or []),
+            "terms_unknown": profile.get("terms_unknown", "keep"),
+            "kinds": list(profile.get("kinds") or []),
             "decided": len(decisions),
             "hot": hot,
             "applied": sum(1 for d in decisions.values() if d.get("verdict") == "applied"),
@@ -388,6 +466,70 @@ if __name__ == "__main__":
           feed["stats"]["hot"] >= 1
           and any(c["status"] == "hot" for c in feed["deck"]))
     check("cards carry an apply url", all(c["apply_url"] for c in feed["deck"]))
+
+    # --- the deck gates ------------------------------------------------------
+    gatecase = dict(ledger)
+
+    def termed(key, title, terms):
+        gatecase[key] = make(key, title, 0.1)
+        gatecase[key].opportunity["terms"] = terms
+        return gatecase[key]
+
+    termed("s27", "Robotics Intern", ["summer-2027"])
+    termed("f26", "Robotics Intern", ["fall-2026"])
+    termed("both", "Robotics Intern", ["winter-2027", "summer-2027"])
+    termed("none", "Robotics Intern", [])
+    termed("fulltime", "Robotics Engineer", ["summer-2027"])
+    termed("prog", "Robotics Rotational Program", [])
+    # c1 is a save, and it is for the wrong cycle on purpose.
+    gatecase["c1"].opportunity["terms"] = ["fall-2026"]
+    store.save_ledger(gatecase)
+
+    hunting = {**CONFIG, "profile": {**CONFIG["profile"], "terms": ["Summer 2027"]}}
+    gated = build(hunting, NOW, deck_size=60)
+    ids = {c["id"] for c in gated["deck"]}
+    check("the right cycle is in the deck", "s27" in ids)
+    check("the wrong cycle is not", "f26" not in ids)
+    check("a listing offering several terms counts if any of them match",
+          "both" in ids)
+    check("an unstated term is shown by default", "none" in ids)
+    check("the gate reports what it held back", gated["stats"]["held_back"] == 1)
+    check("the deck says which terms it is showing",
+          gated["stats"]["terms"] == ["Summer 2027"])
+    check("a save for the wrong cycle stays a match",
+          "c1" in {c["id"] for c in gated["matches"]})
+
+    strict = {**CONFIG, "profile": {**CONFIG["profile"], "terms": ["summer-2027"],
+                                    "terms_unknown": "exclude"}}
+    only = build(strict, NOW, deck_size=60)
+    check("excluding unstated terms leaves only the ones that say so",
+          {c["id"] for c in only["deck"]} == {"s27", "both", "fulltime"})
+    check("the gate still keeps decided cards",
+          "c1" in {c["id"] for c in only["matches"]})
+
+    kinds = {**CONFIG, "profile": {**CONFIG["profile"],
+                                   "kinds": ["internship", "program"]}}
+    kinded = build(kinds, NOW, deck_size=60)
+    kids = {c["id"] for c in kinded["deck"]}
+    check("an internship title passes the kind gate", "s27" in kids)
+    check("a program title passes the kind gate", "prog" in kids)
+    check("a plain engineer title does not", "fulltime" not in kids)
+    check("the kind gate is reported",
+          kinded["stats"]["kinds"] == ["internship", "program"])
+
+    both_gates = {**CONFIG, "profile": {**CONFIG["profile"],
+                                        "terms": ["summer-2027"],
+                                        "terms_unknown": "exclude",
+                                        "kinds": ["internship"]}}
+    check("the gates compose",
+          {c["id"] for c in build(both_gates, NOW, deck_size=60)["deck"]}
+          == {"s27", "both"})
+
+    check("no preference at all restores the whole deck",
+          len(build(CONFIG, NOW, deck_size=60)["deck"]) > len(only["deck"]))
+
+    store.save_ledger(ledger)
+    feed = build(CONFIG, NOW, deck_size=12)
     check("portraits are stable per company",
           len({c["portrait_index"] for c in feed["deck"]}) == 1)
     check("a lane label appears on the tenth slot",

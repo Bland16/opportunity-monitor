@@ -517,6 +517,336 @@ def extract_tags(title: str, description: str = "") -> list[str]:
     return [tag for tag, needles in _TAG_RULES if any(n in haystack for n in needles)]
 
 
+# --- Terms -----------------------------------------------------------------
+#
+# The season a listing is *for*, which is not the season it was posted in and not
+# the ledger's ``cycle`` (SPEC 23.4), which records when we observed it. A Summer
+# 2027 internship and a Fall 2026 internship arrive in the same fetch, read
+# identically card for card, and only one of them is a job you can take.
+
+#: Canonical seasons, and every spelling seen in the wild that means one.
+_SEASONS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
+    ("winter", ("winter",)),
+    ("spring", ("spring",)),
+    ("summer", ("summer",)),
+    ("fall", ("fall", "autumn")),
+)
+
+_SEASON_OF: Final[dict[str, str]] = {
+    spelling: season for season, spellings in _SEASONS for spelling in spellings
+}
+
+_SEASON_RE: Final[re.Pattern] = re.compile(
+    r"\b(" + "|".join(_SEASON_OF) + r")\b", re.I)
+
+#: Four-digit years, plus the apostrophe form recruiters actually write ("Summer '27").
+_YEAR_RE: Final[re.Pattern] = re.compile(r"\b(20\d{2})\b|'(\d{2})\b")
+
+#: The Simplify feeds carry an explicit, authoritative field. When it is present
+#: nothing else is consulted.
+_TERM_FIELD_RE: Final[re.Pattern] = re.compile(r"\bterms?\s*:\s*([^.\n]*)", re.I)
+
+#: How far a season and a year may sit apart and still belong to each other, in
+#: characters. Wide enough for "Winter/Spring 2027" and "Summer Analyst 2027",
+#: narrow enough that "founded in 2015 ... summer internship" stays two facts.
+_TERM_GAP: Final[int] = 24
+
+
+def _year_of(match: re.Match) -> int:
+    """The four-digit year behind either spelling."""
+    full, short = match.group(1), match.group(2)
+    return int(full) if full else 2000 + int(short)
+
+
+#: When each season starts, as ``(month, year offset)``. Winter straddles the new
+#: year and starts in December of the *previous* one, which is why "Winter 2027"
+#: begins in December 2026 and why an offset is needed at all.
+_SEASON_START: Final[dict[str, tuple[int, int]]] = {
+    "winter": (12, -1),
+    "spring": (3, 0),
+    "summer": (6, 0),
+    "fall": (9, 0),
+}
+
+#: How many months a season runs. Approximate on purpose -- the point is to decide
+#: whether a term is over, not to know when anyone's last day is.
+_SEASON_MONTHS: Final[int] = 3
+
+
+def term_window(term: str) -> tuple[datetime, datetime] | None:
+    """When a canonical term starts and ends, in UTC.
+
+    Returns None for anything that is not a ``season-year`` token.
+    """
+    season, _, year = (term or "").partition("-")
+    if season not in _SEASON_START or not year.isdigit():
+        return None
+    month, offset = _SEASON_START[season]
+    start = datetime(int(year) + offset, month, 1, tzinfo=timezone.utc)
+    end_month = start.month + _SEASON_MONTHS
+    end = datetime(start.year + (end_month - 1) // 12, (end_month - 1) % 12 + 1, 1,
+                   tzinfo=timezone.utc)
+    return start, end
+
+
+def _roll_forward(term: str, posted: datetime) -> str:
+    """The same season in the first year whose term had not already ended.
+
+    A listing posted after its stated term is over is stale metadata, not a job in
+    the past -- boards copy last cycle's requisition forward and leave the year
+    behind. Rolling uses the term's **end**, not its start, so a genuinely late
+    posting for a term already under way keeps the year it says.
+    """
+    window = term_window(term)
+    if window is None:
+        return term
+    season, _, year = term.partition("-")
+    year = int(year)
+    while True:
+        window = term_window(f"{season}-{year}")
+        assert window is not None
+        if window[1] > posted:
+            return f"{season}-{year}"
+        year += 1
+
+
+def _next_occurrence(season: str, posted: datetime) -> str | None:
+    """The first ``season-year`` that has not started yet as of ``posted``.
+
+    For the bare seasons -- "Embedded Controls Intern (Spring)" -- where the season
+    is stated and the year simply is not. A recruiter writing "Spring" in August
+    means the Spring that is coming, and every one of these was being thrown away.
+    """
+    if season not in _SEASON_START:
+        return None
+    for year in range(posted.year, posted.year + 3):
+        window = term_window(f"{season}-{year}")
+        if window is not None and window[0] > posted:
+            return f"{season}-{year}"
+    return None
+
+
+def _terms_in(text: str) -> tuple[list[str], list[str]]:
+    """Every ``season-year`` pair stated in one string, and the seasons left over.
+
+    A season binds to the nearest year within :data:`_TERM_GAP` characters,
+    preferring one that follows it -- "Summer 2027" and "Winter/Spring 2027" are
+    both written that way, and a leading year ("2027 Summer Analyst") is the rarer
+    form.
+
+    Returns:
+        ``(terms, orphan_seasons)``. Orphans are seasons with no year in reach; on
+        their own they name no cycle, and only a posting date can place them.
+    """
+    if not text:
+        return [], []
+    years = [(m.start(), m.end(), _year_of(m)) for m in _YEAR_RE.finditer(text)]
+
+    out: list[str] = []
+    orphans: list[str] = []
+    for season_match in _SEASON_RE.finditer(text):
+        s_start, s_end = season_match.span()
+        season = _SEASON_OF[season_match.group(1).lower()]
+        best: tuple[tuple[int, int], int] | None = None
+        for y_start, y_end, year in years:
+            after = y_start >= s_end
+            distance = y_start - s_end if after else s_start - y_end
+            if distance < 0 or distance > _TERM_GAP:
+                continue
+            # Equal distances go to the year that follows, which is the form
+            # almost everyone writes.
+            rank = (distance, 0 if after else 1)
+            if best is None or rank < best[0]:
+                best = (rank, year)
+        if best is None:
+            if season not in orphans:
+                orphans.append(season)
+            continue
+        token = f"{season}-{best[1]}"
+        if token not in out:
+            out.append(token)
+    return out, orphans
+
+
+def parse_terms(title: str, description: str = "",
+                posted_at: object = None) -> tuple[list[str], str | None]:
+    """The terms a listing is for, and where that was read from.
+
+    Sources are consulted in order of how much they can be trusted, and the first
+    one that says anything wins. A description mentioning last summer's cohort must
+    not override a title that says "Summer 2027", and the Simplify ``Term:`` field
+    must not be second-guessed by either.
+
+    Args:
+        title: Listing title.
+        description: Listing description.
+        posted_at: When the listing went up, as an ISO string or datetime. Supplying
+            it does two things, and both of them recover listings that would
+            otherwise be read as the wrong cycle or as no cycle at all:
+
+            * A term already over when the listing was posted is **rolled forward**
+              to the next occurrence. Boards copy a requisition forward and leave
+              last year behind on it; a Summer 2026 role posted in December 2026 is
+              a Summer 2027 role with stale metadata.
+            * A **bare season** with no year ("Internship (Spring)") is placed at
+              the next Spring that had not started yet.
+
+            Without it both cases are left alone, so the parser stays pure and the
+            date-free callers keep their old answers.
+
+    Returns:
+        ``(terms, source)``, with canonical ``"summer-2027"`` tokens and a source of
+        ``"field"``, ``"title"``, ``"body"``, any of those with ``"+rolled"``, or
+        ``"inferred"`` for a bare season placed by date. Source is ``None`` when the
+        listing does not say. **None is common and is not a mismatch** -- most
+        full-time postings name no season at all.
+    """
+    posted = posted_at if isinstance(posted_at, datetime) else None
+    if posted is None and posted_at:
+        iso, _ = parse_date(posted_at)
+        if iso:
+            posted = datetime.fromisoformat(iso)
+    if posted is not None and posted.tzinfo is None:
+        posted = posted.replace(tzinfo=timezone.utc)
+
+    def settle(terms: list[str], source: str) -> tuple[list[str], str]:
+        if posted is None:
+            return terms, source
+        rolled = [_roll_forward(t, posted) for t in terms]
+        out: list[str] = []
+        for term in rolled:
+            if term not in out:
+                out.append(term)
+        return out, source + ("+rolled" if out != terms else "")
+
+    candidates: list[tuple[str, str]] = []
+    field_match = _TERM_FIELD_RE.search(description or "")
+    if field_match:
+        candidates.append((field_match.group(1), "field"))
+    candidates.append((title or "", "title"))
+    candidates.append((description or "", "body"))
+
+    orphans: list[str] = []
+    for text, source in candidates:
+        terms, found_orphans = _terms_in(text)
+        if terms:
+            return settle(terms, source)
+        # Bare seasons are taken from the term field and the title only. A body is
+        # long enough to say "spring" about something else, and it does: inferring
+        # from the body put a Spring 2027 term on a listing titled "Software
+        # Engineer 1". A season in a *title* is the listing announcing itself.
+        if source != "body":
+            orphans = orphans or found_orphans
+
+    # Nothing carried a year. A stated season still names a cycle once you know
+    # when it was written down.
+    if orphans and posted is not None:
+        inferred = [t for t in (_next_occurrence(s, posted) for s in orphans) if t]
+        if inferred:
+            return inferred, "inferred"
+    return [], None
+
+
+# --- Kinds -----------------------------------------------------------------
+#
+# What a listing *is*, read off its title alone. Distinct from `filter.detect_level`,
+# which reads the description too and answers a seniority question. A description
+# that mentions the summer internship programme does not make a staff engineer
+# role an internship, and this gate exists precisely to say so.
+
+#: Title words that name a kind. Word-bounded, so "internal" is not an internship
+#: and "programmer" is not a program -- both of which are common title words.
+_KIND_PATTERNS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
+    ("internship", ("intern", "interns", "internship", "internships",
+                    "co-op", "coop", "co op", "summer analyst")),
+    ("program", ("program", "programme", "fellowship", "fellow", "scholars",
+                 "scholar", "scholarship", "apprenticeship", "apprentice",
+                 "academy", "residency", "rotational", "early talent",
+                 "ambassador")),
+)
+
+_KIND_RE: Final[dict[str, re.Pattern]] = {
+    kind: re.compile(
+        "|".join(r"\b" + re.escape(n).replace(r"\ ", r"\s+") + r"\b" for n in needles),
+        re.I)
+    for kind, needles in _KIND_PATTERNS
+}
+
+#: Every kind this build can recognise, for validating what a person types.
+KINDS: Final[tuple[str, ...]] = tuple(kind for kind, _ in _KIND_PATTERNS)
+
+
+def detect_kinds(title: str) -> list[str]:
+    """Which kinds a title names, if any.
+
+    Title only, and on purpose. "Program" in particular appears in the body of
+    almost every large employer's posting -- the graduate program, the benefits
+    program, the equal opportunity program -- so a body match would let the gate
+    through anything from a company big enough to have an HR department.
+    """
+    return [kind for kind, pattern in _KIND_RE.items() if pattern.search(title or "")]
+
+
+@dataclass(slots=True)
+class TermVerdict:
+    """Outcome of testing a listing's terms against the ones being hunted."""
+
+    matched: bool = False
+    unknown: bool = False
+    terms: list[str] = field(default_factory=list)
+    reason: str = ""
+
+    @property
+    def drop(self) -> bool:
+        """Whether this is positive evidence of the wrong cycle.
+
+        Unknown never drops here. Roughly three listings in four state no term at
+        all, and a Summer 2027 internship whose board leaves the season to the JD
+        body must still reach the ledger -- what the *deck* does with an unknown
+        term is a separate, reversible choice made at feed-build time.
+        """
+        return not self.matched and not self.unknown
+
+
+def term_matches(terms: Iterable[str], wanted: Iterable[str] | None = None) -> TermVerdict:
+    """Test a listing's terms against the terms being hunted.
+
+    Args:
+        terms: Canonical tokens from :func:`parse_terms`.
+        wanted: Target terms, written either way ("Summer 2027", "summer-2027").
+            Empty or None means every term is acceptable, which is the default and
+            the behaviour of every version before terms existed.
+
+    Returns:
+        A :class:`TermVerdict`.
+    """
+    found = [t for t in (terms or []) if t]
+    targets = [canonical_term(w) or str(w).strip().lower() for w in (wanted or []) if w]
+    if not targets:
+        return TermVerdict(matched=True, terms=found, reason="no term preference")
+    if not found:
+        return TermVerdict(unknown=True, reason="listing states no term")
+
+    hits = [t for t in found if t in targets]
+    if hits:
+        return TermVerdict(matched=True, terms=found, reason=f"for {', '.join(hits)}")
+    return TermVerdict(
+        terms=found,
+        reason=f"for {', '.join(found)}, not {', '.join(targets)}",
+    )
+
+
+def canonical_term(text: str) -> str | None:
+    """One human-written term ("Summer 2027", "summer-2027") as a canonical token.
+
+    For config, where a person types the season the way they say it out loud.
+    Returns None when the text does not name exactly one term, so a typo becomes a
+    visible error rather than a filter that silently matches nothing.
+    """
+    terms, _ = _terms_in((text or "").replace("-", " "))
+    return terms[0] if len(terms) == 1 else None
+
+
 # --- Closed markers --------------------------------------------------------
 
 #: Multi-word markers are unambiguous and skip the proximity test.
@@ -652,6 +982,105 @@ if __name__ == "__main__":
     check("tags from a hardware title",
           set(extract_tags("Mechatronics Engineer Intern", "Altium, STM32 firmware"))
           >= {"mechatronics", "embedded", "pcb", "internship"})
+
+    check("term field beats everything else in the description",
+          parse_terms("Software Engineering Intern",
+                      "Term: Summer 2027. Our Summer 2025 cohort loved it.")
+          == (["summer-2027"], "field"))
+    check("title term beats the body",
+          parse_terms("Firmware Intern [Fall 2026]", "Term: N/A. Founded 2015.")
+          == (["fall-2026"], "title"))
+    check("one year distributes over a run of seasons",
+          parse_terms("EE Intern (Winter/Spring 2027)")[0]
+          == ["winter-2027", "spring-2027"])
+    check("a list of terms keeps each year with its own season",
+          parse_terms("", "Term: Summer 2026, Fall 2027.")[0]
+          == ["summer-2026", "fall-2027"])
+    check("autumn is fall",
+          parse_terms("Autumn 2027 Placement")[0] == ["fall-2027"])
+    check("the apostrophe year is a year",
+          parse_terms("Summer '27 Analyst")[0] == ["summer-2027"])
+    check("a word between season and year still binds",
+          parse_terms("Summer Analyst 2027")[0] == ["summer-2027"])
+    check("a leading year binds to the season after it",
+          parse_terms("2027 Summer Internship")[0] == ["summer-2027"])
+    check("a bare season names no cycle",
+          parse_terms("Embedded Controls Intern (Spring)") == ([], None))
+    check("a distant year is not a term",
+          parse_terms("Summer Intern",
+                      "Founded in 2015, we build robots for demanding customers.")
+          == ([], None))
+    check("a full-time posting has no term",
+          parse_terms("Software Engineer, New Grad", "Join our team.") == ([], None))
+    # --- terms, once the posting date is known -------------------------------
+    check("a term already over when it was posted rolls forward",
+          parse_terms("SWE Intern", "Term: Summer 2026.", "2026-12-26T00:00:00Z")
+          == (["summer-2027"], "field+rolled"))
+    check("a term still ahead of the posting keeps its year",
+          parse_terms("SWE Intern", "Term: Summer 2026.", "2025-12-26T00:00:00Z")
+          == (["summer-2026"], "field"))
+    check("a term already under way keeps its year",
+          parse_terms("SWE Intern", "Term: Summer 2026.", "2026-07-01T00:00:00Z")
+          == (["summer-2026"], "field"))
+    check("rolling only touches the terms that are over",
+          parse_terms("", "Term: Summer 2026, Fall 2027.", "2026-12-26T00:00:00Z")[0]
+          == ["summer-2027", "fall-2027"])
+    check("rolling collapses a duplicate it creates",
+          parse_terms("", "Term: Summer 2025, Summer 2026.", "2026-12-26T00:00:00Z")[0]
+          == ["summer-2027"])
+    check("a bare season is placed at its next occurrence",
+          parse_terms("Embedded Controls Intern (Spring)", "", "2026-08-23T00:00:00Z")
+          == (["spring-2027"], "inferred"))
+    check("a bare season in the same season looks to the next year",
+          parse_terms("Summer Analyst", "", "2026-07-01T00:00:00Z")
+          == (["summer-2027"], "inferred"))
+    check("without a date a bare season still names nothing",
+          parse_terms("Embedded Controls Intern (Spring)") == ([], None))
+    check("a bare season in the body is not inferred from",
+          parse_terms("Software Engineer 1",
+                      "Our spring hiring push is under way.", "2026-05-13T00:00:00Z")
+          == ([], None))
+    check("winter starts in the december before it",
+          term_window("winter-2027")[0] == datetime(2026, 12, 1, tzinfo=timezone.utc))
+    check("a season window is three months",
+          term_window("summer-2027") == (datetime(2027, 6, 1, tzinfo=timezone.utc),
+                                         datetime(2027, 9, 1, tzinfo=timezone.utc)))
+    check("a fall window rolls into the next year",
+          term_window("fall-2027")[1] == datetime(2027, 12, 1, tzinfo=timezone.utc))
+
+    check("an internship title is an internship",
+          detect_kinds("Software Engineering Intern") == ["internship"])
+    check("a co-op is an internship",
+          detect_kinds("Firmware Co-op - Spring 2027") == ["internship"])
+    check("a fellowship is a program",
+          detect_kinds("Robotics Research Fellowship") == ["program"])
+    check("a rotational program is a program",
+          detect_kinds("Engineering Rotational Program") == ["program"])
+    check("a title can be both",
+          set(detect_kinds("Summer Internship Program")) == {"internship", "program"})
+    check("'internal' is not an internship",
+          detect_kinds("Internal Tools Software Engineer") == [])
+    check("'programmer' is not a program",
+          detect_kinds("Senior Programmer Analyst") == [])
+    check("a plain full-time title is neither",
+          detect_kinds("Software Engineer, New Grad") == [])
+
+    check("the wrong cycle is positive evidence and drops",
+          term_matches(["fall-2026"], ["summer-2027"]).drop)
+    check("the right cycle matches",
+          term_matches(["fall-2026", "summer-2027"], ["Summer 2027"]).matched)
+    check("an unknown term never drops",
+          term_matches([], ["summer-2027"]).unknown is True
+          and term_matches([], ["summer-2027"]).drop is False)
+    check("no preference accepts every term",
+          term_matches(["summer-2026"], []).matched
+          and term_matches([], None).matched)
+
+    check("config text canonicalises either way it is written",
+          canonical_term("Summer 2027") == "summer-2027"
+          and canonical_term("summer-2027") == "summer-2027")
+    check("ambiguous config text canonicalises to nothing",
+          canonical_term("Summer") is None and canonical_term("2027") is None)
 
     check("strikethrough over the title kills the row",
           strikethrough_kills_row("| ~~[SWE Intern](http://x)~~ | Acme |", "SWE Intern"))

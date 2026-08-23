@@ -20,8 +20,9 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
+import normalize
 import store
 
 PROFILE_VERSION: int = 1
@@ -30,7 +31,8 @@ PROFILE_VERSION: int = 1
 #: deliberately not exported -- carrying a stale deck size or a cached gate between
 #: machines causes confusion rather than continuity.
 PROFILE_KEYS: tuple[str, ...] = (
-    "levels", "grad_date", "timezone", "locations", "location_presets",
+    "levels", "kinds", "terms", "terms_unknown", "grad_date", "timezone",
+    "locations", "location_presets",
     "remote_ok", "work_auth", "clearance", "sponsorship_needed",
     "weights", "skills", "coursework", "projects", "experience",
     "excluded_companies", "avoid_weapons_roles", "resumes",
@@ -136,6 +138,10 @@ def describe() -> list[str]:
         lines.append(f"  {label:22s} {value}")
 
     row("levels", profile.get("levels"))
+    row("kinds", profile.get("kinds") or "any")
+    row("terms", profile.get("terms") or "any")
+    if profile.get("terms"):
+        row("unstated terms", profile.get("terms_unknown", "keep"))
     row("locations", profile.get("locations"))
     row("remote ok", profile.get("remote_ok"))
     row("work auth", profile.get("work_auth"))
@@ -175,6 +181,85 @@ def describe() -> list[str]:
             state = "on " if cat.get("enabled", True) else "off"
             lines.append(f"      {state} {name:12s} {len(cat.get('keywords', []))} keywords")
     return lines
+
+
+def set_kinds(kinds: Sequence[str]) -> list[str]:
+    """Set which kinds of listing the deck shows, matched on the title.
+
+    Args:
+        kinds: Any of :data:`normalize.KINDS`. An empty list turns the gate off.
+
+    Returns:
+        The kinds as stored.
+
+    Raises:
+        store.StoreError: If a kind is not one this build recognises.
+    """
+    wanted: list[str] = []
+    for raw in kinds:
+        kind = str(raw).strip().lower()
+        if kind not in normalize.KINDS:
+            raise store.StoreError(
+                f"{raw!r} is not a kind. Available: {', '.join(normalize.KINDS)}."
+            )
+        if kind not in wanted:
+            wanted.append(kind)
+
+    with store.exclusive():
+        config = store.read_json(_config_path(), {})
+        config.setdefault("profile", {})["kinds"] = wanted
+        store.write_json(_config_path(), config)
+        return wanted
+
+
+def set_terms(terms: Sequence[str], unknown: str | None = None) -> dict[str, Any]:
+    """Set which terms the deck is hunting.
+
+    Args:
+        terms: Terms written however you say them -- ``["Summer 2027"]`` and
+            ``["summer-2027"]`` are the same thing. A listing that offers several
+            terms qualifies if any one of them is on this list. An empty list turns
+            the gate off and shows every cycle again.
+        unknown: ``"keep"`` or ``"exclude"``, for listings that name no term at
+            all. Defaults to ``"keep"`` and should usually stay there: roughly
+            three listings in four name no season, and silence is not evidence of
+            the wrong cycle. ``"exclude"`` narrows the deck to listings that
+            positively say so, at the cost of the real ones whose board left the
+            season to the JD body. None leaves the current setting alone.
+
+    Returns:
+        ``{"terms": [...], "terms_unknown": "..."}`` as stored.
+
+    Raises:
+        store.StoreError: If a term does not name exactly one season and year.
+            A typo must be loud: a filter that matches nothing looks exactly like
+            a pipeline that found nothing.
+    """
+    canonical: list[str] = []
+    for raw in terms:
+        token = normalize.canonical_term(str(raw))
+        if token is None:
+            raise store.StoreError(
+                f"{raw!r} does not name one term. Write a season and a year, "
+                f'like "Summer 2027".'
+            )
+        if token not in canonical:
+            canonical.append(token)
+
+    if unknown is not None and unknown not in ("keep", "exclude"):
+        raise store.StoreError(
+            f"{unknown!r} is not a policy for unstated terms. Use 'keep' or 'exclude'."
+        )
+
+    with store.exclusive():
+        config = store.read_json(_config_path(), {})
+        profile = config.setdefault("profile", {})
+        profile["terms"] = canonical
+        if unknown is not None:
+            profile["terms_unknown"] = unknown
+        profile.setdefault("terms_unknown", "keep")
+        store.write_json(_config_path(), config)
+        return {"terms": profile["terms"], "terms_unknown": profile["terms_unknown"]}
 
 
 def set_locations(preset: str) -> list[str]:

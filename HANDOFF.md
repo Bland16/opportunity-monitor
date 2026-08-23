@@ -37,6 +37,15 @@ python monitor.py profile import f.json
 python monitor.py locations        # list presets
 python monitor.py locations international
 
+python monitor.py terms                            # what cycle is the deck hunting
+python monitor.py terms "Summer 2027"              # hunt one cycle
+python monitor.py terms --unknown exclude          # and only listings that say so
+python monitor.py terms --any                      # every cycle again
+
+python monitor.py kinds                            # what kinds the deck shows
+python monitor.py kinds internship program         # only these, matched on the title
+python monitor.py kinds --any                      # every kind again
+
 python monitor.py export           # full backup bundle (ledger + decisions + config)
 python monitor.py import b.json    # merge (safe) · --replace to overwrite
 python monitor.py paste            # merge exported JSONL from the UI, via stdin
@@ -53,8 +62,8 @@ python salary.py --harvest
 Every core module also runs standalone as its own test suite:
 
 ```
-normalize.py 25/25 · store.py 17/17 · filter.py 20/20 · pipeline.py 13/13
-rank.py 22/22 · feed.py 15/15 · sources.py 10/10          122 checks
+normalize.py 62/62 · store.py 17/17 · filter.py 23/23 · pipeline.py 13/13
+rank.py 22/22 · feed.py 30/30 · sources.py 10/10          177 checks
 ```
 
 ---
@@ -63,7 +72,8 @@ rank.py 22/22 · feed.py 15/15 · sources.py 10/10          122 checks
 
 ```
 monitor.py        CLI, the only entry point you need
-  normalize.py    canonical URLs, identity keys, dates, locations, tags   (no deps)
+  normalize.py    canonical URLs, identity keys, dates, locations, tags,
+                  terms (the season a listing is for), kinds             (no deps)
   store.py        exclusive lock, atomic writes, ledger, decision journal
   filter.py       category labelling, level/location logic, exclusions
   pipeline.py     fetch → normalize → label → dedupe → reconcile → ghost
@@ -115,6 +125,41 @@ rebuildable after any crash: delete it and the next build reproduces it exactly.
 **Decided cards are marked, not dropped.** Dropping them left undo with nothing to
 restore, gave the matches list no card bodies, and reported saved listings as dead
 after a partial refresh.
+
+**A term is not a cycle, and neither is an age.** `terms` is the season a listing
+is *for* ("Summer 2027"); the ledger's `cycle` is the Aug–Jul window we *observed*
+it in. They are both correct and they answer different questions, and a Fall 2026
+internship posted yesterday is maximally recent and completely useless. Recency
+ranks within a cycle; it cannot substitute for one.
+
+**The gates never filter the fetch.** `filter.label` reads a listing's terms and
+records them, and that is all it does with them — unlike level and location, a
+term never keeps a card out of the ledger. Two reasons. Ghosting compares source
+presence between runs and needs the unfiltered set (the same reason scrapers must
+not filter). And the target cycle changes every August, so a fetch-time term
+filter would spend this August deleting listings on last August's setting. The
+scrapers collect everything; `feed.build` decides what the deck draws from, on a
+structure that is rebuilt from scratch every time. Turning a gate off brings the
+cards straight back.
+
+**Silence is not evidence of the wrong cycle.** Three listings in four name no
+season, so `terms_unknown` defaults to `keep` and those cards stay in the deck.
+`exclude` narrows it to listings that positively say so, and costs you the real
+ones whose board left the season to the JD body. A listing offering *several*
+terms qualifies if any one of them matches.
+
+**The gates never touch your decisions.** Matches and Exflings are shown whatever
+cycle or kind they are. Moving the target in August must not make a saved listing
+vanish, which is the same reason decided cards are marked rather than dropped.
+
+**A stated term older than the posting is stale metadata, not a job in the past.**
+Boards copy a requisition forward and leave last year on it. A term already over
+when the listing went up is rolled to the next occurrence, and a bare season with
+no year ("Embedded Controls Intern (Spring)") is placed at the next one that had
+not started yet. Rolling keys on the term's **end**, not its start, so a genuinely
+late posting for a term already under way keeps the year it claims. Bare seasons
+are read from the term field and the **title** only — inferring from a description
+body put a Spring 2027 term on a listing titled "Software Engineer 1".
 
 **Publishing is a whitelist projection.** Not a blacklist redaction. A blacklist
 over key names happily ships `interest_pct` — which is decision-derived and shares
@@ -202,11 +247,29 @@ Cost of the current settings: about 19% of what the scrapers find.
 the deck · matches as conversation threads · Exflings · decisions with undo ·
 export/import both directions · profile as a portable file · location presets
 including international · link health · slug verification · salary extraction ·
-values filters · backups.
+values filters · backups · **term extraction, and the term and kind deck gates**.
 
-**Designed, not built.** `SPEC.md` §23 first — `Company` and `Person` entities,
-future-tense events (`scheduled_at`), and the `cycle` dimension. All four are nearly
-free now and painful migrations later. Then §24's backlog: seasonal recurrence
+**Term coverage, measured on 1,330 real ledger rows.** 277 carry Simplify's
+explicit `Term:` field, 13 state it in the title, and 9 more are recovered by
+rolling a stale term forward once the posting date is known. 7 bare seasons in
+titles are placed by date. 1,024 state nothing at all — but that group is almost
+entirely full-time and new-grad postings, which have no season by nature; among
+the 336 internships, 290 state a term. Nothing is read out of a description body
+except a full season-and-year pair, so no listing is mislabelled by prose about a
+previous cohort.
+
+**What the gates cost, on the same 1,330 rows.** `kinds internship program` plus
+`terms "Summer 2027"` at the default `--unknown keep` gives a 53-card deck: 30
+positively Summer 2027 (2 of them offering several terms), 23 naming no term.
+Nothing with a stated wrong cycle survives. 897 listings are held out of the deck
+and every one of them is still in the ledger.
+
+**Designed, not built.** `SPEC.md` §23 first — `Company` and `Person` entities and
+future-tense events (`scheduled_at`). §23.4's `cycle` is half done: the ledger
+stamps the Aug–Jul window a listing was observed in, and `terms` now records the
+cycle it is *for*, but nothing time-slices on either yet — the 100 Nos count, the
+expiry curve, recurrence detection and the reapply badge all still need it. The
+remaining three are nearly free now and painful migrations later. Then §24's backlog: seasonal recurrence
 detection, the reapply badge, resume content hashing, the 24h interview debrief, the
 Owes ledger.
 
